@@ -1,5 +1,14 @@
 # SageBonis — Contexto do Projeto
 
+## Relações e reporte (desde 09/11/2026)
+
+Regras fixas (domínio, dados sensíveis, Git) em `~/.claude/CLAUDE.md`. Mapa dos projetos,
+relações e protocolo de reporte no [Notion](https://app.notion.com/p/4130473d5eea819d82cfc8952da1ea45). A antiga pasta ContextoPessoal foi
+aposentada: referências a ela abaixo são históricas.
+
+- **Relações:** só a trilha Simples (import/export); a trilha Completa pertence ao outro domínio e não se carrega. Correções podem ser portadas à mão, uma a uma.
+- **Reporte:** estado no README (Roadmap) e `docs/`; pendências na página SageBonis do Notion; auditorias fora do repositório. Repositório **público**: nada de dado de cliente.
+
 **Auditoria de 28/10/2026:** [linha de base e retomada](docs/AUDITORIA-2026-10-28.md). Quatro suítes aprovadas em `434f1fc`; alterações posteriores exigem validação própria.
 
 ## O que é

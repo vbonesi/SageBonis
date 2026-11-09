@@ -171,6 +171,16 @@ editar em massa e exportar de volta**, sem atrito e sem surpresa no formato. As
 melhorias daqui vêm nessa direção — parser, encoding, desempenho, diagnóstico claro
 quando algo dá errado.
 
+**Próximos passos (revisão de 09/11/2026):**
+
+- [ ] **Desempenho com base grande:** medir importação e exportação de uma base sintética
+  com dezenas de milhares de linhas e transformar a medida num teste com limite folgado. Hoje
+  nenhum teste cobre volume.
+- [ ] **Versão estável para baixar:** publicar uma *release* com o `.ods` (macro embutida)
+  anexado, para quem só quer usar a ferramenta sem clonar o repositório.
+- [ ] **CI em dia:** atualizar `actions/checkout` para a versão que roda em Node 24. O runner
+  já avisa que o Node 20 está obsoleto.
+
 > **Sobre os recursos avançados:** verificador de base, unificação de pontos e
 > assistente de protocolo/IED foram desenvolvidos como uma variante deste projeto e,
 > desde 09/2026, seguem como ferramenta interna e privada, fora deste repositório, onde

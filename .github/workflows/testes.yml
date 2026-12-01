@@ -13,8 +13,8 @@ jobs:
     name: Smoke test + sincronia (sem LibreOffice)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
 
@@ -34,7 +34,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       # O módulo 'uno' vem do pacote python3-uno; rodar a macro EMBUTIDA no .ods
       # (location=document) exige ainda o provider de script Python.

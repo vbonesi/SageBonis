@@ -20,6 +20,7 @@ SMOKE_TESTS = [
 TESTES_UNO = [
     "teste_uno_roundtrip.py",
     "teste_uno_roundtrip_perdas.py",
+    "teste_uno_volume.py",
 ]
 
 

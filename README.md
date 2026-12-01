@@ -173,9 +173,11 @@ quando algo dá errado.
 
 **Próximos passos (revisão de 09/11/2026):**
 
-- [ ] **Desempenho com base grande:** medir importação e exportação de uma base sintética
-  com dezenas de milhares de linhas e transformar a medida num teste com limite folgado. Hoje
-  nenhum teste cobre volume.
+- [x] **Desempenho com base grande:** `tests/teste_uno_volume.py` importa e exporta uma base
+  sintética de 50 mil blocos (PDS, PDF e CNF, com Latin-1, includes e blocos comentados).
+  Medido em 01/12/2026 (LibreOffice do sistema, máquina local): importação ≈ 8 s, exportação
+  ≈ 0,3 s. O teste reprova acima de 30 s / 3 s (≈ 3× o medido), para pegar regressão, não
+  para cravar tempo absoluto.
 - [ ] **Versão estável para baixar:** publicar uma *release* com o `.ods` (macro embutida)
   anexado, para quem só quer usar a ferramenta sem clonar o repositório.
 - [ ] **CI em dia:** atualizar `actions/checkout` para a versão que roda em Node 24. O runner
@@ -211,6 +213,9 @@ SAGEBONIS_SOFFICE=/usr/bin/soffice /usr/bin/python3 tests/run_all.py
 
 - `tests/smoke_test_roundtrip.py` — o round-trip em lógica pura, contra a **gramática do carregador do SAGE**
   (`tests/gramatica_sage.py`): cada defeito de perda de dado listado acima é um caso.
+- `tests/teste_uno_volume.py` — base sintética de ~50 mil blocos pelo LibreOffice real: confere
+  contagem e conteúdo exportado e mede o tempo de importação e exportação contra um limite folgado.
+  Também usa cópia descartável do `.ods`.
 - `tests/teste_uno_roundtrip_perdas.py` — o mesmo no LibreOffice real: valores que o Calc poderia interpretar
   (fórmula, número, data, texto longo) saem intactos, aba de base anterior é esvaziada, `grcmp .dat` não
   sobrescreve a aba `grcmp`, exportação parcial não trunca arquivo compartilhado e exportar duas vezes dá os

@@ -178,9 +178,9 @@ quando algo dá errado.
   Medido em 01/12/2026 (LibreOffice do sistema, máquina local): importação ≈ 8 s, exportação
   ≈ 0,3 s. O teste reprova acima de 30 s / 3 s (≈ 3× o medido), para pegar regressão, não
   para cravar tempo absoluto.
-- [ ] **Versão estável para baixar:** publicar uma *release* com o `.ods` (macro embutida)
+- [x] **Versão estável para baixar** ([v1.0.0](https://github.com/vbonesi/SageBonis/releases/tag/v1.0.0)): publicar uma *release* com o `.ods` (macro embutida)
   anexado, para quem só quer usar a ferramenta sem clonar o repositório.
-- [ ] **CI em dia:** atualizar `actions/checkout` para a versão que roda em Node 24. O runner
+- [x] **CI em dia:** atualizar `actions/checkout` para a versão que roda em Node 24. O runner
   já avisa que o Node 20 está obsoleto.
 
 > **Sobre os recursos avançados:** verificador de base, unificação de pontos e

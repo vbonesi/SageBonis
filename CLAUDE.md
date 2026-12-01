@@ -9,6 +9,13 @@ aposentada: referências a ela abaixo são históricas.
 - **Relações:** só a trilha Simples (import/export); a trilha Completa pertence ao outro domínio e não se carrega. Correções podem ser portadas à mão, uma a uma.
 - **Reporte:** estado no README (Roadmap) e `docs/`; pendências na página SageBonis do Notion; auditorias fora do repositório. Repositório **público**: nada de dado de cliente.
 
+**Sessão de 01/12/2026:** plano executado e publicado (`1402c1b`, CI verde em Node 24).
+Teste de volume (`tests/teste_uno_volume.py`, 5 suítes), contato via Issues (telefone fora do
+README e da macro; histórico não reescrito) e release
+[v1.0.0](https://github.com/vbonesi/SageBonis/releases/tag/v1.0.0) com o `.ods`. Roadmap do
+README sem item aberto. Restam só pendências do Victor (V7 no Notion): lixeira/versões do
+Drive, avaliar notificação e guardar a senha dos `.gpg`.
+
 **Auditoria de 28/10/2026:** [linha de base e retomada](docs/AUDITORIA-2026-10-28.md). Quatro suítes aprovadas em `434f1fc`; alterações posteriores exigem validação própria.
 
 ## O que é

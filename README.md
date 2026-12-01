@@ -227,4 +227,4 @@ reprova quem editar o `ImportadorSAGE.py` e esquecer o `sync_macro.py inject`.
 ## Contato
 
 - **Victor Bonesi**
-- Dúvidas, bugs ou sugestões: (11) 95456-4510
+- Dúvidas, bugs ou sugestões: abra uma [issue no GitHub](https://github.com/vbonesi/SageBonis/issues)

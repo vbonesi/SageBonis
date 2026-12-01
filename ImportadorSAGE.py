@@ -32,7 +32,7 @@ import traceback
 # - Resultado da reconciliação entre a macro embutida no .ods (0.9.2) e o histórico do repo.
 #
 # Desenvolvido para rodar com a planilha SageBonis.ods
-# Duvidas/Bugs/Sugestões - (11) 95456-4510 - Victor Bonesi - https://github.com/vbonesi/SageBonis
+# Duvidas/Bugs/Sugestões - Victor Bonesi - https://github.com/vbonesi/SageBonis/issues
 
 # ===============================================================
 # ==================== CONFIGURAÇÃO GERAL =======================

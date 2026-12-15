@@ -6,7 +6,7 @@ import time
 import traceback
 
 # ===============================================================
-# ================ MACRO SAGE - VERSÃO 0.9.3 ====================
+# ================ MACRO SAGE - VERSÃO 1.0.1 ====================
 # ===============================================================
 # Este script é utilizado como macro no LibreOffice Calc para importar e exportar arquivos .dat
 # do Sistema Aberto de Gerenciamento de Energia (SAGE).

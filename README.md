@@ -2,7 +2,7 @@
 
 **Auditoria de 28/10/2026:** [resultados, limites e próximos passos](docs/AUDITORIA-2026-10-28.md). Os testes se referem à revisão indicada no registro; alterações posteriores precisam de validação própria.
 
-**Versão atual:** 0.9.3
+**Versão atual:** 1.0.1
 
 O SageBonis é uma ferramenta em LibreOffice Calc projetada para otimizar a edição da base de dados do **SAGE (Sistema Aberto de Gerenciamento de Energia)**. Ela importa múltiplos arquivos `.dat`, organiza as entidades em abas, permite a edição em massa e exporta a configuração de volta para múltiplos arquivos `.dat` de forma controlada.
 
@@ -12,6 +12,8 @@ A partir da versão 0.9.x, o script lê dinamicamente as configurações de orde
 
 - **0.9.2** — A macro agora pode vir **embutida no próprio arquivo `SageBonis.ods`** (executada com `location=document`), dispensando a instalação manual. Compatível com LibreOffice Flatpak. Busca de abas tolerante a maiúsculas/minúsculas e tratamento de erros mais seguro. Menu e barra de ferramentas `SageBonis` próprios dentro do ODS.
 - **0.9.3** — Reincorporada a sanitização para ISO-8859-1 na exportação, evitando erros quando há caracteres Unicode (aspas curvas, travessões, etc.) que não existem no encoding esperado pelo SAGE.
+- **1.0.0** — Primeira versão estável: round-trip de importação e exportação sem perda de dados, conferido contra o carregador do SAGE.
+- **1.0.1** — Importação mais rápida em bases grandes: as linhas alternadas são pintadas em lote.
 
 ## Guia Rápido
 

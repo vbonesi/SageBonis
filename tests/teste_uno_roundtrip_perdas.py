@@ -12,7 +12,9 @@ Cobre o que só o LibreOffice real mostra (a lógica pura está em smoke_test_ro
     exatamente como entraram;
   * a exportação PARCIAL de uma aba não trunca o .dat que outra aba também alimenta;
   * exportar duas vezes dá os mesmos bytes (colunas em ordem determinística);
-  * o status da importação conta ao usuário o que foi tratado de um jeito diferente.
+  * o status da importação conta ao usuário o que foi tratado de um jeito diferente;
+  * a listra zebrada cobre as linhas de dados + 20 extras, na cor certa em cada linha e
+    em todas as colunas, sem passar disso nem pintar o cabeçalho.
 """
 import os
 import shutil
@@ -30,6 +32,29 @@ def check(nome, cond):
     print("[%s] %s" % ("OK" if cond else "FALHOU", nome))
     if not cond:
         falhas.append(nome)
+
+
+COR_PAR, COR_IMPAR = 0xFFFFFF, 0xF0F0F0
+LINHAS_EXTRAS = 20
+
+
+def conferir_zebra(t, aba):
+    """Lê a cor célula a célula: o resultado tem que ser o mesmo, qualquer que seja o jeito
+    de pintar (linha por linha ou em lote)."""
+    sheet = t.get_sheet(aba)
+    ultima = t.contar_linhas(aba) + LINHAS_EXTRAS
+    n_cols = len(t.headers_de(aba))
+
+    def cor(col, lin):
+        return sheet.getCellByPosition(col, lin).CellBackColor
+
+    check("%s: listra certa nas linhas de dados + %d extras" % (aba, LINHAS_EXTRAS),
+          all(cor(c, r) == (COR_IMPAR if r % 2 else COR_PAR)
+              for r in range(1, ultima + 1) for c in range(n_cols)))
+    check("%s: a listra não passa da última linha extra nem da última coluna" % aba,
+          all(cor(c, ultima + d) == -1 for c in range(n_cols) for d in (1, 2))
+          and cor(n_cols, 1) == -1 and cor(n_cols, 2) == -1)
+    check("%s: cabeçalho não recebe a cor da listra" % aba, cor(0, 0) not in (COR_PAR, COR_IMPAR))
 
 
 def escrever(pasta, rel, texto):
@@ -95,6 +120,8 @@ try:
               not any(n != n.strip() for n in t.doc.Sheets.ElementNames))
         check("o bloco do grcmp.dat da raiz continua na aba grcmp (não foi sobrescrito)",
               any(r.get("GRUPO") == "G1" for r in t.ler_aba("grcmp")))
+        for aba in ("pds", "pdf", "pdf_1", "grcmp"):
+            conferir_zebra(t, aba)
 
         t.chamar_macro("exportar_dats")
         check("exportação total conclui", "concluída com sucesso" in t.ler_celula("Geral", 1, 6))

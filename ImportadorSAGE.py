@@ -829,16 +829,35 @@ def write_to_sheet(doc, sheet_name, pontos_importados, modo, config):
     for i in range(last_col + 1):
         columns.getByIndex(i).OptimalWidth = True
 
-    # --- LÓGICA OTIMIZADA: PINTURA DE LINHAS ALTERNADAS ---
-    # Aplica a formatação nas linhas de dados + 20 linhas extras.
-    num_linhas_formatar = last_row + 21
+    # Pintura das linhas alternadas: linhas de dados + 20 linhas extras.
     if last_row > 0:
-        for r in range(1, num_linhas_formatar):
-            cor_a_aplicar = COR_LINHA_IMPAR if r % 2 != 0 else COR_LINHA_PAR
-            row_range = sheet.getCellRangeByPosition(0, r, last_col, r)
-            row_range.CellBackColor = cor_a_aplicar
+        _pintar_linhas_alternadas(doc, sheet, last_col, last_row)
 
     # O BLOCO DE CÓDIGO PARA VALIDAÇÃO DE DADOS FOI COMPLETAMENTE REMOVIDO
+
+
+def _pintar_linhas_alternadas(doc, sheet, last_col, last_row):
+    """Efeito zebrado das linhas 1..last_row + 20 extras, em LOTE.
+
+    Pintar linha por linha custa uma chamada UNO por linha, e cada uma fica mais cara
+    conforme a coluna acumula trechos de cor: em aba com dezenas de milhares de linhas,
+    era a maior parte do tempo da importação. Aqui o bloco inteiro recebe a cor das
+    linhas pares e um único SheetCellRanges, com as ímpares, recebe a outra. O resultado
+    nas células é o mesmo.
+    """
+    # com.sun.star.* só existe dentro do LibreOffice, e só depois do import uno. Fica
+    # aqui dentro para o módulo continuar importável nos testes sem LibreOffice.
+    import uno  # noqa: F401
+    from com.sun.star.table import CellRangeAddress
+
+    ultima = last_row + 20
+    sheet.getCellRangeByPosition(0, 1, last_col, ultima).CellBackColor = COR_LINHA_PAR
+    indice_aba = sheet.getRangeAddress().Sheet
+    impares = doc.createInstance("com.sun.star.sheet.SheetCellRanges")
+    impares.addRangeAddresses(
+        tuple(CellRangeAddress(indice_aba, 0, r, last_col, r) for r in range(1, ultima + 1, 2)), False)
+    impares.CellBackColor = COR_LINHA_IMPAR
+
 
 # ===============================================================
 # =================== LÓGICA DE PARSING =========================

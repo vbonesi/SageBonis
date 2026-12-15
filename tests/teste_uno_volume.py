@@ -26,7 +26,8 @@ PY = os.path.join(_RAIZ, "ImportadorSAGE.py")
 # Blocos por entidade e por arquivo; cada 10º bloco é comentado.
 BLOCOS = {"PDS": 20000, "PDF": 20000, "CNF": 10000}
 POR_ARQUIVO = 5000
-# Limites em segundos (≈3× o medido). Ajustar junto com o README se o hardware mudar.
+# Limites em segundos (≈3× o medido em 01/12/2026; a importação ficou mais rápida depois, e o
+# limite foi mantido com folga por causa da CI). Ajustar junto com o README se o hardware mudar.
 LIMITE_IMPORTACAO_S = 30
 LIMITE_EXPORTACAO_S = 3
 

@@ -9,6 +9,15 @@ aposentada: referências a ela abaixo são históricas.
 - **Relações:** só a trilha Simples (import/export); a trilha Completa pertence ao outro domínio e não se carrega. Correções podem ser portadas à mão, uma a uma.
 - **Reporte:** estado no README (Roadmap) e `docs/`; pendências na página SageBonis do Notion; auditorias fora do repositório. Repositório **público**: nada de dado de cliente.
 
+**Sessão de 15/12/2026:** release
+[v1.0.1](https://github.com/vbonesi/SageBonis/releases/tag/v1.0.1) publicada (`5785b18`, CI verde).
+Portada da variante privada a pintura das linhas alternadas em lote (`9cdd355`,
+`_pintar_linhas_alternadas`): importação do teste de volume de 7,2 s para 1,9 s, com teste da listra
+célula a célula em `teste_uno_roundtrip_perdas.py`. Os dois motores foram comparados função a
+função: nada mais a portar até esta data (o resto difere em comentários ou é da Completa). O Victor
+confirmou que o motor simples é dele e pode ser portado para cá; a Completa continua fora. Em
+release nova, atualizar a versão no cabeçalho da macro e no README **antes** do `inject`.
+
 **Sessão de 01/12/2026:** plano executado e publicado (`1402c1b`, CI verde em Node 24).
 Teste de volume (`tests/teste_uno_volume.py`, 5 suítes), contato via Issues (telefone fora do
 README e da macro; histórico não reescrito) e release

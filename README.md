@@ -177,7 +177,8 @@ quando algo dá errado.
   sintética de 50 mil blocos (PDS, PDF e CNF, com Latin-1, includes e blocos comentados).
   Medido em 01/12/2026 (LibreOffice do sistema, máquina local): importação ≈ 8 s, exportação
   ≈ 0,3 s. O teste reprova acima de 30 s / 3 s (≈ 3× o medido), para pegar regressão, não
-  para cravar tempo absoluto.
+  para cravar tempo absoluto. Em 15/12/2026 a pintura das linhas alternadas passou a ser feita
+  em lote e a importação do mesmo teste caiu de 7,2 s para 1,9 s.
 - [x] **Versão estável para baixar** ([v1.0.0](https://github.com/vbonesi/SageBonis/releases/tag/v1.0.0)): publicar uma *release* com o `.ods` (macro embutida)
   anexado, para quem só quer usar a ferramenta sem clonar o repositório.
 - [x] **CI em dia:** atualizar `actions/checkout` para a versão que roda em Node 24. O runner
@@ -219,7 +220,7 @@ SAGEBONIS_SOFFICE=/usr/bin/soffice /usr/bin/python3 tests/run_all.py
 - `tests/teste_uno_roundtrip_perdas.py` — o mesmo no LibreOffice real: valores que o Calc poderia interpretar
   (fórmula, número, data, texto longo) saem intactos, aba de base anterior é esvaziada, `grcmp .dat` não
   sobrescreve a aba `grcmp`, exportação parcial não trunca arquivo compartilhado e exportar duas vezes dá os
-  mesmos bytes.
+  mesmos bytes. Confere também a listra zebrada célula a célula.
 
 Tudo isso roda sozinho no GitHub Actions a cada push/PR — inclusive uma checagem que
 reprova quem editar o `ImportadorSAGE.py` e esquecer o `sync_macro.py inject`.

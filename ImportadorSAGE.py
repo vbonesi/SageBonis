@@ -1395,7 +1395,10 @@ def _gravar_arquivos(export_folder, arquivos, resultado=None):
     if resultado is None:
         resultado = ResultadoExportacao()
     carimbo = time.strftime('%Y%m%d-%H%M%S')
-    pasta_rotacao = os.path.join(export_folder, f"backup_{carimbo}")
+    # _caminho_de_saida devolve caminhos reais: a raiz tem que ser a real também, senão,
+    # com a pasta de destino num symlink, o relpath escapa da pasta de rotação.
+    raiz = os.path.realpath(export_folder)
+    pasta_rotacao = os.path.join(raiz, f"backup_{carimbo}")
     for relative_path, file_content_list in arquivos.items():
         full_output_path = _caminho_de_saida(export_folder, relative_path)
         if full_output_path is None:
@@ -1412,7 +1415,7 @@ def _gravar_arquivos(export_folder, arquivos, resultado=None):
             if os.path.exists(full_output_path):
                 backup_path = full_output_path + ".bak"
                 if os.path.exists(backup_path):
-                    destino_rotacao = os.path.join(pasta_rotacao, os.path.relpath(backup_path, export_folder))
+                    destino_rotacao = os.path.join(pasta_rotacao, os.path.relpath(backup_path, raiz))
                     os.makedirs(os.path.dirname(destino_rotacao), exist_ok=True)
                     os.replace(backup_path, destino_rotacao)
                     resultado.backups_rotacionados += 1

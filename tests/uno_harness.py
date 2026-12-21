@@ -78,7 +78,7 @@ class TesteUno:
         try:
             if self.doc is not None:
                 self.doc.close(False)
-        except Exception:
+        except Exception:  # noqa: BLE001 -- encerrar o soffice é melhor esforço
             pass
         if self.processo is not None:
             self.processo.terminate()
@@ -106,7 +106,7 @@ class TesteUno:
                 self.desktop = self.ctx.ServiceManager.createInstanceWithContext(
                     "com.sun.star.frame.Desktop", self.ctx)
                 return
-            except Exception as e:
+            except Exception as e:  # noqa: BLE001 -- o soffice ainda sobe; tenta de novo até o prazo
                 ultimo_erro = e
                 time.sleep(0.5)
         raise RuntimeError(

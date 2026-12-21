@@ -11,8 +11,9 @@ import traceback
 # Este script é utilizado como macro no LibreOffice Calc para importar e exportar arquivos .dat
 # do Sistema Aberto de Gerenciamento de Energia (SAGE).
 #
-# A partir desta versão, o script lê dinamicamente as configurações de
-# ordenação, cores e validação das abas "MaisUsadas" e "EntidadesValoresAtributos".
+# O script lê dinamicamente a ordem das abas, as cores e a prioridade de colunas da aba
+# "MaisUsadas". A antiga validação pela aba "EntidadeAtributoValor" foi removida; a aba
+# continua na planilha como referência e é ignorada na importação e na exportação.
 #
 # Adicionado a aba cores para facilitar a aplicação de temas de cores.
 # Correção de importação de comentarios
@@ -76,14 +77,13 @@ CABEÇALHO_COLUNA_ORIGEM = "Origem"
 CABEÇALHO_COLUNA_CONTROLE = "Gera"
 CABEÇALHO_COLUNA_DADOS = "Comentario/Include"
 
-# --- NOVO: Cores para Linhas Alternadas (Efeito Zebra) ---
-# Cores em formato numérico (Decimal de Hex BGR: Blue-Green-Red)
+# --- Cores para Linhas Alternadas (Efeito Zebra) ---
+# Cores em formato numérico do LibreOffice: inteiro 0xRRGGBB (R * 65536 + G * 256 + B).
 COR_LINHA_PAR = 16777215   # Branco (0xFFFFFF)
 COR_LINHA_IMPAR = 15790320  # Cinza muito claro (0xF0F0F0)
 
 # --- Constantes Técnicas ---
 FLAGS_LIMPAR_TUDO = 1048575
-LIMITE_CARACTERES_VALIDACAO = 250 # Manteremos para a próxima etapa
 
 # --- Codificação dos Arquivos DAT do SAGE ---
 ENCODING_EXPORTACAO_SAGE = 'latin-1'  # ISO-8859-1 (padrão esperado pelo SAGE)
@@ -401,15 +401,12 @@ class SageConfig:
         self.ordem_entidades = []
         self.cores_entidades = {}
         self.ordem_atributos = {}
-        self.regras_validacao = {} # Mantido por segurança, mas não será preenchido
         
         self._carregar_configuracoes()
 
     def _carregar_configuracoes(self):
         """Método principal para chamar os carregadores."""
         self._carregar_mais_usadas()
-        # A LINHA ABAIXO FOI REMOVIDA:
-        # self._carregar_validacao()
 
     def _carregar_mais_usadas(self):
         """Lê a aba 'MaisUsadas' para obter ordem, cores e atributos prioritários."""
@@ -420,12 +417,15 @@ class SageConfig:
             data_range = cursor.getRangeAddress()
             data = sheet.getCellRangeByPosition(0, 0, data_range.EndColumn, data_range.EndRow).getDataArray()
 
-            if not data or len(data) < 2: return
+            if not data or len(data) < 2:
+                return
 
             for row_idx, row_data in enumerate(data[1:], 1):
-                if not row_data or not row_data[0]: continue
+                if not row_data or not row_data[0]:
+                    continue
                 entidade_nome = str(row_data[0]).lower().strip()
-                if not entidade_nome: continue
+                if not entidade_nome:
+                    continue
 
                 self.ordem_entidades.append(entidade_nome)
                 cell = sheet.getCellByPosition(0, row_idx)
@@ -433,14 +433,12 @@ class SageConfig:
                 atributos = [str(attr).upper() for attr in row_data[1:] if attr]
                 if atributos:
                     self.ordem_atributos[entidade_nome] = atributos
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001 -- config é acessório (ver abaixo)
             # Config é acessório: sem ela a importação ainda roda, só perde a ordem
             # das entidades, as cores por aba e a prioridade de colunas. Por isso
             # avisa e segue, em vez de derrubar a macro inteira.
             print("AVISO: a aba '%s' não pôde ser lida (%s: %s). A importação segue sem "
                   "ordem/cores configuradas." % (NOME_ABA_MAIS_USADAS, type(e).__name__, e))
-
-    # A FUNÇÃO _carregar_validacao FOI COMPLETAMENTE REMOVIDA DESTA CLASSE
 
 # ===============================================================
 # ================= FUNÇÕES DE IMPORTAÇÃO =======================
@@ -456,8 +454,29 @@ def _reportar_falha_inesperada(geral_sheet, celula_status, acao, excecao, conseq
     mensagem = f"ERRO: falha inesperada durante a {acao} ({type(excecao).__name__}: {excecao}). {consequencia}"
     try:
         geral_sheet.getCellByPosition(*celula_status).setString(mensagem)
-    except Exception:
+    except Exception:  # noqa: BLE001 -- sem aba para o status, sobra o console
         print(mensagem)
+
+
+def _preparar(doc, celula_caminho, celula_status, mensagem_pasta_invalida):
+    """Preâmbulo comum dos quatro pontos de entrada: localiza a aba Geral e lê a pasta da
+    célula `celula_caminho`. Devolve (aba_geral, pasta), ou (None, None) quando não dá para
+    seguir -- nesse caso o motivo já foi escrito no status (ou no console, se nem a aba
+    Geral existe). Antes cada macro repetia este bloco com pequenas diferenças."""
+    geral_sheet = None
+    try:
+        geral_sheet = _get_sheet(doc, NOME_ABA_GERAL)
+        pasta = geral_sheet.getCellByPosition(*celula_caminho).getString()
+        if not os.path.isdir(pasta):
+            geral_sheet.getCellByPosition(*celula_status).setString(mensagem_pasta_invalida)
+            return None, None
+    except Exception as e:  # noqa: BLE001 -- numa macro o erro tem que chegar ao status
+        if geral_sheet:
+            geral_sheet.getCellByPosition(*celula_status).setString(f"ERRO: Falha ao ler configurações. {e}")
+        else:
+            print(f"ERRO: Falha ao localizar a aba '{NOME_ABA_GERAL}'. {e}")
+        return None, None
+    return geral_sheet, pasta
 
 
 def _ler_entidades_parciais(geral_sheet):
@@ -519,27 +538,16 @@ def _status_final_importacao(tipo):
 
 def importar_dats(*args):
     doc = XSCRIPTCONTEXT.getDocument() # type: ignore
-    # Mantém a variável inicializada para que o bloco except não tente escrever
-    # status em uma aba que falhou ao ser localizada.
-    geral_sheet = None
-    try:
-        geral_sheet = _get_sheet(doc, NOME_ABA_GERAL)
-        path_cell = geral_sheet.getCellByPosition(*CELULA_CAMINHO_IMPORTACAO)
-        folder_path = path_cell.getString()
-        if not os.path.isdir(folder_path):
-            geral_sheet.getCellByPosition(*CELULA_STATUS_IMPORTACAO).setString("ERRO: O caminho especificado não é uma pasta válida.")
-            return
-    except Exception as e:
-        if geral_sheet:
-            geral_sheet.getCellByPosition(*CELULA_STATUS_IMPORTACAO).setString(f"ERRO: Falha ao ler configurações. {e}")
-        else:
-            print(f"ERRO: Falha ao localizar a aba '{NOME_ABA_GERAL}'. {e}")
+    geral_sheet, folder_path = _preparar(
+        doc, CELULA_CAMINHO_IMPORTACAO, CELULA_STATUS_IMPORTACAO,
+        "ERRO: O caminho especificado não é uma pasta válida.")
+    if geral_sheet is None:
         return
 
     geral_sheet.getCellByPosition(*CELULA_STATUS_IMPORTACAO).setString("Processando importação total...")
     try:
         _executar_importacao(doc, folder_path, lista_entidades=None, modo_importacao='REPLACE')
-    except Exception as e:
+    except Exception as e:  # noqa: BLE001 -- macro: todo erro inesperado vai para o status
         _reportar_falha_inesperada(
             geral_sheet, CELULA_STATUS_IMPORTACAO, "importação total", e,
             "A planilha pode ter ficado parcialmente atualizada -- feche sem salvar antes de tentar de novo.")
@@ -552,22 +560,10 @@ def importar_parcial(*args):
     controller = doc.getCurrentController()
     active_sheet = controller.getActiveSheet()
     active_sheet_name = active_sheet.getName()
-    # A aba Geral pode não ser encontrada se o arquivo for alterado manualmente;
-    # por isso o tratamento de erro precisa funcionar mesmo sem geral_sheet.
-    geral_sheet = None
-    
-    try:
-        geral_sheet = _get_sheet(doc, NOME_ABA_GERAL)
-        path_cell = geral_sheet.getCellByPosition(*CELULA_CAMINHO_IMPORTACAO)
-        folder_path = path_cell.getString()
-        if not os.path.isdir(folder_path):
-            geral_sheet.getCellByPosition(*CELULA_STATUS_IMPORTACAO).setString("ERRO: O caminho especificado não é uma pasta válida.")
-            return
-    except Exception as e:
-        if geral_sheet:
-            geral_sheet.getCellByPosition(*CELULA_STATUS_IMPORTACAO).setString(f"ERRO: Falha ao ler configurações. {e}")
-        else:
-            print(f"ERRO: Falha ao localizar a aba '{NOME_ABA_GERAL}'. {e}")
+    geral_sheet, folder_path = _preparar(
+        doc, CELULA_CAMINHO_IMPORTACAO, CELULA_STATUS_IMPORTACAO,
+        "ERRO: O caminho especificado não é uma pasta válida.")
+    if geral_sheet is None:
         return
 
     entidades_a_importar = []
@@ -584,7 +580,7 @@ def importar_parcial(*args):
     geral_sheet.getCellByPosition(*CELULA_STATUS_IMPORTACAO).setString(f"Processando importação de: {', '.join(entidades_a_importar)}...")
     try:
         _executar_importacao(doc, folder_path, lista_entidades=entidades_a_importar, modo_importacao=modo)
-    except Exception as e:
+    except Exception as e:  # noqa: BLE001 -- macro: todo erro inesperado vai para o status
         _reportar_falha_inesperada(
             geral_sheet, CELULA_STATUS_IMPORTACAO, "importação parcial", e,
             "A planilha pode ter ficado parcialmente atualizada -- feche sem salvar antes de tentar de novo.")
@@ -681,12 +677,11 @@ def _executar_importacao(doc, base_folder_path, lista_entidades, modo_importacao
     """
     Função interna que executa a importação, agora usando as configurações carregadas.
     """
-    # ALTERAÇÃO: Carrega as configurações da planilha
     config = SageConfig(doc)
     all_data = _ler_base(base_folder_path, lista_entidades)
     prioridade_entidades = {entidade: idx for idx, entidade in enumerate(config.ordem_entidades)}
 
-    # ALTERAÇÃO: Ordena as entidades a serem escritas com base na configuração
+    # Ordena as entidades a escrever pela ordem configurada na aba MaisUsadas.
     entidades_importadas = all_data.keys()
     abas_ordenadas = sorted(
         entidades_importadas,
@@ -736,7 +731,7 @@ def _mover_aba_para_o_fim(doc, nome):
             if novos == nomes:  # não saiu do lugar: insistir seria laço infinito
                 return
             nomes = novos
-    except Exception:
+    except Exception:  # noqa: BLE001 -- a ordem das abas nunca derruba a importação
         pass  # nunca vale perder a importação por causa da ordem das abas
 
 
@@ -836,7 +831,8 @@ def write_to_sheet(doc, sheet_name, pontos_importados, modo, config):
         if last_row > 0:
             gera_col_range = sheet.getCellRangeByPosition(gera_col_idx, 1, gera_col_idx, last_row)
             gera_col_range.HoriJustify = 2
-    except ValueError: pass 
+    except ValueError:
+        pass
 
     # Largura Ótima das Colunas
     columns = sheet.getColumns()
@@ -846,8 +842,6 @@ def write_to_sheet(doc, sheet_name, pontos_importados, modo, config):
     # Pintura das linhas alternadas: linhas de dados + 20 linhas extras.
     if last_row > 0:
         _pintar_linhas_alternadas(doc, sheet, last_col, last_row)
-
-    # O BLOCO DE CÓDIGO PARA VALIDAÇÃO DE DADOS FOI COMPLETAMENTE REMOVIDO
 
 
 def _pintar_linhas_alternadas(doc, sheet, last_col, last_row):
@@ -1139,28 +1133,17 @@ def _abas_nao_entidade():
 
 def exportar_dats(*args):
     doc = XSCRIPTCONTEXT.getDocument() # type: ignore
-    # Mesma proteção das rotinas de importação: evita erro secundário no except
-    # quando a aba Geral não existe ou foi renomeada.
-    geral_sheet = None
-    try:
-        geral_sheet = _get_sheet(doc, NOME_ABA_GERAL)
-        export_path_cell = geral_sheet.getCellByPosition(*CELULA_CAMINHO_EXPORTACAO)
-        export_folder = export_path_cell.getString()
-        if not os.path.isdir(export_folder):
-            geral_sheet.getCellByPosition(*CELULA_STATUS_EXPORTACAO).setString("ERRO: O caminho de destino não é uma pasta válida.")
-            return
-    except Exception as e:
-        if geral_sheet:
-            geral_sheet.getCellByPosition(*CELULA_STATUS_EXPORTACAO).setString(f"ERRO: Falha ao ler configurações. {e}")
-        else:
-            print(f"ERRO: Falha ao localizar a aba '{NOME_ABA_GERAL}'. {e}")
+    geral_sheet, export_folder = _preparar(
+        doc, CELULA_CAMINHO_EXPORTACAO, CELULA_STATUS_EXPORTACAO,
+        "ERRO: O caminho de destino não é uma pasta válida.")
+    if geral_sheet is None:
         return
 
     geral_sheet.getCellByPosition(*CELULA_STATUS_EXPORTACAO).setString("Processando exportação total...")
     abas_a_exportar = _abas_de_entidade(doc)
     try:
         resultado = _exportar_folhas(abas_a_exportar, export_folder)
-    except Exception as e:
+    except Exception as e:  # noqa: BLE001 -- macro: todo erro inesperado vai para o status
         _reportar_falha_inesperada(
             geral_sheet, CELULA_STATUS_EXPORTACAO, "exportação", e,
             "Parte dos .dat pode já ter sido gravada; a versão anterior de cada um está no .bak ao lado.")
@@ -1179,22 +1162,10 @@ def exportar_parcial(*args):
     controller = doc.getCurrentController()
     active_sheet = controller.getActiveSheet()
     active_sheet_name = active_sheet.getName()
-    # Exportação parcial também depende da aba Geral para ler pasta/lista.
-    # Inicializar com None permite emitir diagnóstico seguro em caso de falha.
-    geral_sheet = None
-    
-    try:
-        geral_sheet = _get_sheet(doc, NOME_ABA_GERAL)
-        export_path_cell = geral_sheet.getCellByPosition(*CELULA_CAMINHO_EXPORTACAO)
-        export_folder = export_path_cell.getString()
-        if not os.path.isdir(export_folder):
-            geral_sheet.getCellByPosition(*CELULA_STATUS_EXPORTACAO).setString("ERRO: O caminho de destino não é uma pasta válida.")
-            return
-    except Exception as e:
-        if geral_sheet:
-            geral_sheet.getCellByPosition(*CELULA_STATUS_EXPORTACAO).setString(f"ERRO: Falha ao ler configurações. {e}")
-        else:
-            print(f"ERRO: Falha ao localizar a aba '{NOME_ABA_GERAL}'. {e}")
+    geral_sheet, export_folder = _preparar(
+        doc, CELULA_CAMINHO_EXPORTACAO, CELULA_STATUS_EXPORTACAO,
+        "ERRO: O caminho de destino não é uma pasta válida.")
+    if geral_sheet is None:
         return
 
     abas_a_exportar = []
@@ -1218,7 +1189,7 @@ def exportar_parcial(*args):
         # As outras abas entram só como contexto: um .dat que várias abas alimentam sai
         # inteiro, não só com as linhas da aba exportada (ver _exportar_folhas).
         resultado = _exportar_folhas(abas_a_exportar, export_folder, contexto=_abas_de_entidade(doc))
-    except Exception as e:
+    except Exception as e:  # noqa: BLE001 -- macro: todo erro inesperado vai para o status
         _reportar_falha_inesperada(
             geral_sheet, CELULA_STATUS_EXPORTACAO, "exportação", e,
             "Parte dos .dat pode já ter sido gravada; a versão anterior de cada um está no .bak ao lado.")
@@ -1497,94 +1468,64 @@ def _exportar_folhas(folhas, export_folder, contexto=None):
 # ================= FUNÇÃO DE CORES DO TEMA =====================
 # ===============================================================
 
-# --- CONFIGURAÇÃO DA ABA DE CORES ---
-# Verifique o nome da aba onde a tabela de cores se encontra.
-# Se for "TEMA ESCURO" use-o, caso contrário ajuste.
-NOME_ABA_TEMA_CORES = "Cores" 
-# Colunas:
+# --- CONFIGURAÇÃO DA ABA DE CORES (NOME_ABA_CORES) ---
+# Colunas com os valores decimais de R, G e B e a coluna da amostra:
 COL_R_DEC = 5  # Coluna F (índice 5)
 COL_G_DEC = 6  # Coluna G (índice 6)
 COL_B_DEC = 7  # Coluna H (índice 7)
 COL_COR_AMOSTRA = 11 # Coluna L (índice 11)
 
 
-def rgb_to_bgr_decimal(r, g, b):
+def rgb_para_decimal(r, g, b):
     """
-    Converte os valores RGB (Red, Green, Blue) de 0-255 para
-    o formato BGR Decimal (Blue-Green-Red), que é o padrão
-    de cor numérica para CellBackColor no LibreOffice.
-    Fórmula: (B * 256^2) + (G * 256^1) + (R * 256^0)
+    Converte R, G e B (0-255) para a cor numérica do LibreOffice usada em
+    CellBackColor: R * 65536 + G * 256 + B (inteiro 0xRRGGBB).
+    Componente fora de 0-255 conta como 0; valor que não é número (célula vazia ou
+    texto) devolve -1, que no LibreOffice significa "sem preenchimento".
     """
     try:
-        # Garante que os valores são inteiros e no intervalo 0-255.
-        r = int(r) if 0 <= r <= 255 else 0
-        g = int(g) if 0 <= g <= 255 else 0
-        b = int(b) if 0 <= b <= 255 else 0
-        
-        # Se os três valores forem zero (preto), retorna a cor
-        if r == 0 and g == 0 and b == 0:
-             return 0 # Preto é o valor 0
-        
-        # Se houver algum valor diferente de zero, calcula o BGR.
-        # B é o mais significativo (<< 16), G é o intermediário (<< 8), R é o menos significativo.
-        bgr_decimal = (r * 65536) + (g * 256) + b
-        return bgr_decimal
-    except:
-        # Retorna -1 para sinalizar que a célula deve ficar sem cor
+        r, g, b = (int(v) if 0 <= v <= 255 else 0 for v in (r, g, b))
+    except (TypeError, ValueError):
         return -1
+    return (r * 65536) + (g * 256) + b
 
 
 def atualizar_amostras_cores(*args):
     """
-    Lê os valores RGB Decimais (Colunas H, I, J) da aba do tema
+    Lê os valores decimais de R, G e B (colunas F, G e H) da aba de cores
     e aplica a cor de fundo (CellBackColor) na coluna de amostra (L).
     """
     try:
         doc = XSCRIPTCONTEXT.getDocument() # type: ignore
-        sheets = doc.getSheets()
-
-        if not sheets.hasByName(NOME_ABA_TEMA_CORES):
-            print(f"ERRO: A aba de tema '{NOME_ABA_TEMA_CORES}' não foi encontrada.")
+        if not _aba_existe_ci(doc, NOME_ABA_CORES):
+            print(f"ERRO: A aba de cores '{NOME_ABA_CORES}' não foi encontrada.")
             return
 
-        sheet = _get_sheet(doc, NOME_ABA_TEMA_CORES)
-        
+        sheet = _get_sheet(doc, NOME_ABA_CORES)
+
         # 1. Determina a última linha preenchida para otimizar a leitura
         cursor = sheet.createCursor()
         cursor.gotoEndOfUsedArea(False)
         last_row = cursor.getRangeAddress().EndRow
-        
-        # 2. Leitura otimizada de um bloco de dados (Colunas R DEC a B DEC)
-        # Lemos de R DEC (H) até B DEC (J) da linha 1 até a última.
-        # Os índices iniciais são: COL_R_DEC (7) e LINHA 1.
+
+        # 2. Leitura em bloco das colunas R, G e B (F a H), da linha 1 (abaixo do
+        # cabeçalho) até a última.
         data_range = sheet.getCellRangeByPosition(COL_R_DEC, 1, COL_B_DEC, last_row)
         data = data_range.getDataArray()
-        
+
         # 3. Itera sobre os dados lidos
         for row_idx, row_data in enumerate(data):
             # Índices relativos ao bloco de dados lido: 0=R, 1=G, 2=B
-            r_dec = row_data[0]
-            g_dec = row_data[1]
-            b_dec = row_data[2]
-            
-            # Converte para BGR Decimal
-            bgr_cor = rgb_to_bgr_decimal(r_dec, g_dec, b_dec)
-            
+            cor = rgb_para_decimal(row_data[0], row_data[1], row_data[2])
+
             # A linha de destino é o índice da linha atual (row_idx) + 1 (cabeçalho)
-            target_row = row_idx + 1 
-            
-            amostra_cell = sheet.getCellByPosition(COL_COR_AMOSTRA, target_row)
-            
-            if bgr_cor == -1:
-                # Se a conversão falhar ou os valores não existirem, remove a cor
-                amostra_cell.CellBackColor = -1 # O valor -1 no LibreOffice remove o preenchimento
-            else:
-                # Aplica a cor
-                amostra_cell.CellBackColor = bgr_cor
-                
+            amostra_cell = sheet.getCellByPosition(COL_COR_AMOSTRA, row_idx + 1)
+            # -1 remove o preenchimento no LibreOffice
+            amostra_cell.CellBackColor = cor
+
         print("Amostras de cores do tema atualizadas com sucesso!")
 
-    except Exception as e:
+    except Exception as e:  # noqa: BLE001 -- macro chamada pelo usuário: reporta e não derruba
         print(f"ERRO ao aplicar as cores do tema: {e}")
 
 # ===============================================================

@@ -9,6 +9,14 @@ aposentada: referências a ela abaixo são históricas.
 - **Relações:** só a trilha Simples (import/export); a trilha Completa pertence ao outro domínio e não se carrega. Correções podem ser portadas à mão, uma a uma.
 - **Reporte:** estado no README (Roadmap) e `docs/`; pendências na página SageBonis do Notion; auditorias fora do repositório. Repositório **público**: nada de dado de cliente.
 
+**Sessão de 21/12/2026:** correções do parecer técnico de 21/12 (branch `fix/parecer-v1.0.1`, PR
+aberto para revisão do Victor): exportação (quebra de linha em valor, Origem fora da pasta, `.bak`
+com rotação para `backup_AAAAMMDD-HHMMSS/`, código desconhecido na Gera), falha de leitura como
+ERRO no status, `.gitignore`, preâmbulo comum, código morto, lint (`ruff.toml`) e permissões na CI,
+`__version__` + `CHANGELOG.md` conferidos por `tests/smoke_test_consistencia.py`. Ficaram para
+depois a refatoração de `parse_dat_file` em máquina de estados (M2), o objeto de resultado da
+importação no lugar de `ACUMULADO_IMPORTACAO` (M4) e a migração dos testes para pytest (B2).
+
 **Sessão de 15/12/2026:** release
 [v1.0.1](https://github.com/vbonesi/SageBonis/releases/tag/v1.0.1) publicada (`5785b18`, CI verde).
 Portada da variante privada a pintura das linhas alternadas em lote (`9cdd355`,
@@ -16,7 +24,8 @@ Portada da variante privada a pintura das linhas alternadas em lote (`9cdd355`,
 célula a célula em `teste_uno_roundtrip_perdas.py`. Os dois motores foram comparados função a
 função: nada mais a portar até esta data (o resto difere em comentários ou é da Completa). O Victor
 confirmou que o motor simples é dele e pode ser portado para cá; a Completa continua fora. Em
-release nova, atualizar a versão no cabeçalho da macro e no README **antes** do `inject`.
+release nova, atualizar `__version__` e o cabeçalho da macro, o README e o `CHANGELOG.md`
+**antes** do `inject` (o `smoke_test_consistencia.py` reprova se um ficar para trás).
 
 **Sessão de 01/12/2026:** plano executado e publicado (`1402c1b`, CI verde em Node 24).
 Teste de volume (`tests/teste_uno_volume.py`, 5 suítes), contato via Issues (telefone fora do
@@ -54,10 +63,11 @@ vice-versa.
   menu/barra `SageBonis`.
 - **`sync_macro.py`** — sincroniza `ImportadorSAGE.py` ↔ macro embutida no `.ods` sem
   abrir o LibreOffice.
-- **`tests/`** — smoke test do parser (rápido, sem LibreOffice) e round-trip
-  import/export via UNO real. `python tests/run_all.py`.
-- **`.github/workflows/testes.yml`** — roda a suíte a cada push/PR e reprova macro fora
-  de sincronia com o `.ods`.
+- **`tests/`** — smoke tests (parser, round-trip, exportação, consistência; rápidos, sem
+  LibreOffice) e round-trip import/export via UNO real. `python tests/run_all.py`.
+- **`.github/workflows/testes.yml`** — roda lint (`ruff check`, regras em `ruff.toml`) e a
+  suíte a cada push/PR e reprova macro fora de sincronia com o `.ods`.
+- **`CHANGELOG.md`** — histórico de versões (antes no README).
 
 ## Conceitos do domínio
 - Abas de dados: `PDS`, `PDF`, `PDD`, etc. (uma por entidade SAGE).
@@ -88,3 +98,5 @@ sem compressão). Decida qual lado é a fonte da verdade antes de gravar.
 - Após editar a macro, rodar `python sync_macro.py inject` e commitar `.py` + `.ods`
   juntos — a CI reprova se ficarem diferentes.
 - `auditoria/` fica fora do Git (relatórios e execução ficam só na cópia em nuvem).
+- `AGENTS.md` é cópia exata deste arquivo: editar aqui e copiar para lá (o teste de
+  consistência confere).

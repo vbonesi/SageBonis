@@ -34,6 +34,12 @@ import traceback
 #
 # Desenvolvido para rodar com a planilha SageBonis.ods
 # Duvidas/Bugs/Sugestões - Victor Bonesi - https://github.com/vbonesi/SageBonis/issues
+# Histórico de versões: CHANGELOG.md.
+
+# Versão da macro. Fonte única: o cabeçalho acima, o README e o CHANGELOG.md são conferidos
+# contra ela por tests/smoke_test_consistencia.py (antes a versão era atualizada à mão em
+# três lugares e era fácil esquecer um).
+__version__ = "1.0.1"
 
 # ===============================================================
 # ==================== CONFIGURAÇÃO GERAL =======================

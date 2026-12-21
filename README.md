@@ -6,14 +6,10 @@
 
 O SageBonis é uma ferramenta em LibreOffice Calc projetada para otimizar a edição da base de dados do **SAGE (Sistema Aberto de Gerenciamento de Energia)**. Ela importa múltiplos arquivos `.dat`, organiza as entidades em abas, permite a edição em massa e exporta a configuração de volta para múltiplos arquivos `.dat` de forma controlada.
 
-A partir da versão 0.9.x, o script lê dinamicamente as configurações de ordenação, cores e validação das abas "MaisUsadas" e "EntidadesValoresAtributos".
+A macro lê da aba "MaisUsadas" a ordem das abas, as cores e a prioridade de colunas. As abas de configuração
+(`Geral`, `MaisUsadas`, `EntidadeAtributoValor`, `opmsk` e `Cores`) ficam de fora da importação e da exportação.
 
-**Novidades recentes:**
-
-- **0.9.2** — A macro agora pode vir **embutida no próprio arquivo `SageBonis.ods`** (executada com `location=document`), dispensando a instalação manual. Compatível com LibreOffice Flatpak. Busca de abas tolerante a maiúsculas/minúsculas e tratamento de erros mais seguro. Menu e barra de ferramentas `SageBonis` próprios dentro do ODS.
-- **0.9.3** — Reincorporada a sanitização para ISO-8859-1 na exportação, evitando erros quando há caracteres Unicode (aspas curvas, travessões, etc.) que não existem no encoding esperado pelo SAGE.
-- **1.0.0** — Primeira versão estável: round-trip de importação e exportação sem perda de dados, conferido contra o carregador do SAGE.
-- **1.0.1** — Importação mais rápida em bases grandes: as linhas alternadas são pintadas em lote.
+O histórico de versões está no [CHANGELOG](CHANGELOG.md).
 
 ## Guia Rápido
 
@@ -63,9 +59,9 @@ Copie o arquivo `ImportadorSAGE.py` para a pasta de scripts do seu usuário no L
 
 1.  **Importar:**
     - Coloque todos os seus arquivos `.dat` em uma pasta.
-    - Abra `SageBonis.ods`. Na aba **geral**, cole o caminho completo da pasta no campo correspondente.
+    - Abra `SageBonis.ods`. Na aba **Geral**, cole o caminho completo da pasta no campo correspondente.
     - Clique no botão **`Importar Arquivos .dat`**. A planilha irá processar os arquivos e criar/preencher as abas, aplicando cores e ordenação de acordo com as configurações da aba `MaisUsadas`.
-    - Para importação parcial, preencha o campo na aba `geral` com as entidades desejadas ou selecione a aba da entidade e use o botão **`Importar Parcial`**.
+    - Para importação parcial, preencha o campo na aba `Geral` com as entidades desejadas ou selecione a aba da entidade e use o botão **`Importar Parcial`**.
 
 2.  **Editar:**
     - Navegue pelas abas (`PDS`, `PDF`, `PDD`, etc.) para editar os dados.
@@ -74,8 +70,8 @@ Copie o arquivo `ImportadorSAGE.py` para a pasta de scripts do seu usuário no L
 
 3.  **Exportar:**
     - Após a edição, clique no botão **`Exportar para .dat`** para exportar todas as entidades.
-    - Para exportar apenas a aba ativa ou a lista de entidades na aba `geral`, use o botão **`Exportar Parcial`**.
-    - Os arquivos finais (ex: `pds.dat`) serão salvos na pasta de destino na aba `geral`.
+    - Para exportar apenas a aba ativa ou a lista de entidades na aba `Geral`, use o botão **`Exportar Parcial`**.
+    - Os arquivos finais (ex: `pds.dat`) serão salvos na pasta de destino na aba `Geral`.
 
 ## Funcionalidades Dinâmicas
 
@@ -147,7 +143,7 @@ Para agilizar seu fluxo de trabalho, você pode associar as macros a atalhos de 
 1.  No LibreOffice Calc, vá em `Ferramentas > Personalizar...`.
 2.  Na janela que se abrir, selecione a aba `Teclado`.
 3.  No campo `Categoria`, procure por `Macros do LibreOffice`.
-4.  No campo `Macro`, expanda `Minhas Macros > ImportadorSAGE` e selecione uma das funções (por exemplo, `importar_dats`).
+4.  No campo `Macro`, expanda `Minhas Macros > ImportadorSAGE` (métodos 1 e 2) ou, para a macro embutida (método 0), `SageBonis.ods > ImportadorSAGE`, e selecione uma das funções (por exemplo, `importar_dats`). Com a macro embutida, a planilha precisa estar aberta para aparecer na lista, e o atalho só funciona com ela aberta.
 5.  No campo `Teclas de atalho`, selecione o atalho desejado (`Ctrl + Shift + S` para `importar_dats`).
 6.  Clique no botão `Modificar`.
 7.  Repita o processo para as outras macros:
@@ -224,6 +220,10 @@ SAGEBONIS_SOFFICE=/usr/bin/soffice /usr/bin/python3 tests/run_all.py
 
 - `tests/smoke_test_roundtrip.py` — o round-trip em lógica pura, contra a **gramática do carregador do SAGE**
   (`tests/gramatica_sage.py`): cada defeito de perda de dado listado acima é um caso.
+- `tests/smoke_test_exportacao.py` — os defeitos de exportação do parecer de 21/12/2026: quebra de linha em
+  valor, Origem fora da pasta de destino, `.bak` de várias gerações e código desconhecido na coluna "Gera".
+- `tests/smoke_test_consistencia.py` — a versão da macro bate com o README e o CHANGELOG, e o `AGENTS.md` é
+  cópia do `CLAUDE.md`.
 - `tests/teste_uno_volume.py` — base sintética de ~50 mil blocos pelo LibreOffice real: confere
   contagem e conteúdo exportado e mede o tempo de importação e exportação contra um limite folgado.
   Também usa cópia descartável do `.ods`.
@@ -233,7 +233,8 @@ SAGEBONIS_SOFFICE=/usr/bin/soffice /usr/bin/python3 tests/run_all.py
   mesmos bytes. Confere também a listra zebrada célula a célula.
 
 Tudo isso roda sozinho no GitHub Actions a cada push/PR — inclusive uma checagem que
-reprova quem editar o `ImportadorSAGE.py` e esquecer o `sync_macro.py inject`.
+reprova quem editar o `ImportadorSAGE.py` e esquecer o `sync_macro.py inject`, e o lint
+(`ruff check .`, com as regras de `ruff.toml`).
 
 ## Contato
 

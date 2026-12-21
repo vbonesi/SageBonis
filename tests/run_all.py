@@ -17,6 +17,7 @@ SMOKE_TESTS = [
     "smoke_test_parser.py",
     "smoke_test_roundtrip.py",
     "smoke_test_exportacao.py",
+    "smoke_test_consistencia.py",
 ]
 TESTES_UNO = [
     "teste_uno_roundtrip.py",

@@ -62,7 +62,8 @@ def parsear(mod, caminho, nome_relativo, entidades_validas):
 def rodar(trilha, caminho_modulo):
     mod = carregar(caminho_modulo)
     pasta = tempfile.mkdtemp(prefix="sagebonis_parser_")
-    p = lambda nome: f"{trilha}: {nome}"
+    def p(nome):
+        return f"{trilha}: {nome}"
     try:
         # ----------------------------------------------------------
         # 1. Bloco ativo + comentário de cabeçalho + acento latin-1

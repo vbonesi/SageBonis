@@ -49,7 +49,7 @@ def bloco(ent, i):
     else:
         corpo = f"    ID= VOL{i:06d}\n   LSC= VOL1\nCONFIG= PlPr= 1 LiPr= 1 PlRe= 0 LiRe= 0\n"
     if i % 10 == 0:
-        return "".join(";" + (l if l.strip() else "") + "\n" for l in (ent + "\n" + corpo).splitlines()) + "\n"
+        return "".join(";" + (linha if linha.strip() else "") + "\n" for linha in (ent + "\n" + corpo).splitlines()) + "\n"
     return f"{ent}\n{corpo}\n"
 
 

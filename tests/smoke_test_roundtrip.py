@@ -33,7 +33,7 @@ import sys
 import tempfile
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from gramatica_sage import ler_latin1, registros_do_carregador  # noqa: E402
+from gramatica_sage import ler_bytes, ler_latin1, registros_do_carregador  # noqa: E402
 
 RAIZ_PROJETO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -173,8 +173,8 @@ def main():
         check("(3) rodapé sem ';' é preservado (como comentário)",
               "Arquivo gerado automaticamente por gerador-exemplo" in texto_a)
         check("(3) e vira comentário (o carregador não o lê como registro/atributo)",
-              all(l.startswith(";") for l in texto_a.splitlines()
-                  if "Arquivo gerado automaticamente" in l))
+              all(linha.startswith(";") for linha in texto_a.splitlines()
+                  if "Arquivo gerado automaticamente" in linha))
         check("(3) o contador avisa o usuário", mod.ACUMULADO_IMPORTACAO["preservadas"] >= 2)
         texto_ocr = ler_latin1(os.path.join(destino, "ocr.dat"))
         check("(3) linha fora do formato FORA de bloco também é preservada, como comentário",
@@ -228,7 +228,7 @@ def main():
               ("CNF", (("ID", "C2"), ("LSC", "L1"))) in regs_lsc)
 
         # ===== encoding ================================================================
-        bruto = open(os.path.join(destino, "tac.dat"), "rb").read()
+        bruto = ler_bytes(os.path.join(destino, "tac.dat"))
         check("arquivo em UTF-8 sai em Latin-1 (acento = 1 byte)", b"Liga\xe7\xe3o" in bruto)
 
         # ===== M1: falha de leitura vai para o status ===================================
@@ -307,7 +307,7 @@ def main():
             for f in fs:
                 rel = os.path.relpath(os.path.join(a, f), destino)
                 p2 = os.path.join(destino2, rel)
-                if not os.path.exists(p2) or open(os.path.join(a, f), "rb").read() != open(p2, "rb").read():
+                if not os.path.exists(p2) or ler_bytes(os.path.join(a, f)) != ler_bytes(p2):
                     mudou.append(rel)
         check("o round-trip é estável: exportar a saída de novo não muda nenhum byte", not mudou)
         if mudou:

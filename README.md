@@ -120,7 +120,14 @@ comparando a listagem de todos os registros lidos. Para isso a macro faz, de pro
 
 Normalizações sem consequência para o SAGE: atributo de valor vazio (`OBSRV =`) é omitido (para o carregador
 vazio e ausente são a mesma coisa), a ordem dos atributos no bloco, os comentários (vão para o topo do
-bloco), as linhas em branco e `# include`/`#include`.
+bloco), as linhas em branco, `# include`/`#include` e o fim de linha (a exportação grava sempre `\n`; um
+`.dat` com CRLF volta com LF). Cada arquivo é lido em UTF-8 e, se não for UTF-8 válido, em Latin-1; o status
+da importação conta quantos tinham acento em UTF-8, porque eles voltam em Latin-1.
+
+O status também avisa o que a exportação teve de ajustar: quebra de linha dentro de um valor (vira espaço;
+uma quebra no meio de um bloco comentado fazia a continuação sair sem `;`), código desconhecido na coluna
+"Gera" e linha sem Origem (as duas ficam de fora). Um arquivo que a importação não consegue ler (permissão,
+disco) aparece como **ERRO** no status, porque ele fica fora da planilha e a exportação não o recria.
 
 ## Aba `opmsk`
 

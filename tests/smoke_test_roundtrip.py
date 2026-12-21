@@ -231,6 +231,41 @@ def main():
         bruto = open(os.path.join(destino, "tac.dat"), "rb").read()
         check("arquivo em UTF-8 sai em Latin-1 (acento = 1 byte)", b"Liga\xe7\xe3o" in bruto)
 
+        # ===== M1: falha de leitura vai para o status ===================================
+        base_m1 = os.path.join(base, "m1")
+        escrever(base_m1, "pds.dat", "#include A/pds.dat\n")
+        escrever(base_m1, "A/pds.dat", "PDS\n\tID = P1\n")
+        alvo_m1 = os.path.join(base_m1, "A", "pds.dat")
+        import builtins
+
+        def open_falha(caminho, *a, **k):
+            if os.path.abspath(caminho) == os.path.abspath(alvo_m1):
+                raise PermissionError(13, "Permission denied", caminho)
+            return builtins.open(caminho, *a, **k)
+
+        mod.open = open_falha
+        try:
+            mod._ler_base(base_m1)
+        finally:
+            del mod.open
+        falhas_m1 = mod.ACUMULADO_IMPORTACAO["falhas_leitura"]
+        check("M1: arquivo que não pôde ser lido é registrado",
+              len(falhas_m1) == 1 and "pds.dat" in falhas_m1[0])
+        status_m1 = mod._status_final_importacao("total")
+        check("M1: e o status sai como ERRO, nunca 'concluída com sucesso'",
+              status_m1.startswith("ERRO") and "sucesso" not in status_m1)
+        mod._ler_base(base_m1)
+        check("M1: a importação seguinte zera a lista", not mod.ACUMULADO_IMPORTACAO["falhas_leitura"])
+
+        # ===== B6: arquivos lidos em UTF-8 são contados =================================
+        base_b6 = os.path.join(base, "b6")
+        escrever(base_b6, "tac.dat", None, binario="TAC\n\tID = T1\n\tNOME = Ligação\n".encode("utf-8"))
+        escrever(base_b6, "pds.dat", "PDS\n\tID = P1\n")  # ASCII puro: não conta
+        mod._ler_base(base_b6)
+        check("B6: só o arquivo UTF-8 com acento é contado",
+              mod.ACUMULADO_IMPORTACAO["arquivos_utf8"] == 1)
+        check("B6: e o status avisa", "UTF-8" in mod._sufixo_importacao())
+
         # ===== (8) ordem de colunas determinística =====================================
         cab1 = mod._montar_matriz_aba(dados["pds"], [])[0]
         cab2 = mod._montar_matriz_aba(list(reversed(dados["pds"])), ["TAC"])[0]

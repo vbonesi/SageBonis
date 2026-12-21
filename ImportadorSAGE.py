@@ -129,6 +129,7 @@ WATCHDOG_MAX_ITERACOES_SEM_PROGRESSO = 1000
 # linhas fora do formato mantidas como comentário, atributos repetidos num bloco e
 # arquivos vazios marcados. Antes isso eram avisos no console, que ninguém lê.
 ACUMULADO_IMPORTACAO = {'preservadas': 0, 'repetidos': 0, 'arquivo_vazio': 0,
+                        'arquivos_utf8': 0, 'falhas_leitura': [],
                         'abas_esvaziadas': [], 'ignoradas': []}
 
 
@@ -489,6 +490,9 @@ def _sufixo_importacao():
     n = ACUMULADO_IMPORTACAO['repetidos']
     if n:
         partes.append(f"{n} atributo(s) repetido(s) num bloco (vale o último; o anterior virou comentário)")
+    n = ACUMULADO_IMPORTACAO['arquivos_utf8']
+    if n:
+        partes.append(f"{n} arquivo(s) lido(s) em UTF-8: a exportação os grava em Latin-1")
     ignoradas = ACUMULADO_IMPORTACAO['ignoradas']
     if ignoradas:
         partes.append(f"{len(ignoradas)} entidade(s) NÃO importada(s) porque o nome coincide com uma aba "
@@ -499,6 +503,18 @@ def _sufixo_importacao():
         partes.append(f"{len(esvaziadas)} aba(s) com dados de uma base anterior e que não existem "
                       f"nesta pasta foram esvaziadas: {nomes}")
     return f" ({'; '.join(partes)})" if partes else ""
+
+
+def _status_final_importacao(tipo):
+    """Texto do status ao fim de uma importação. Arquivo que não pôde ser lido é ERRO, não
+    aviso: ele fica fora da planilha e a exportação não o recria."""
+    falhas = ACUMULADO_IMPORTACAO['falhas_leitura']
+    if falhas:
+        nomes = "; ".join(falhas[:5]) + ("..." if len(falhas) > 5 else "")
+        return (f"ERRO: importação {tipo} terminou, mas {len(falhas)} arquivo(s) não puderam ser "
+                f"lidos e ficaram de fora (a exportação não vai recriá-los): {nomes}"
+                + _sufixo_importacao())
+    return f"Importação {tipo} concluída com sucesso!" + _sufixo_importacao()
 
 
 def importar_dats(*args):
@@ -528,8 +544,7 @@ def importar_dats(*args):
             geral_sheet, CELULA_STATUS_IMPORTACAO, "importação total", e,
             "A planilha pode ter ficado parcialmente atualizada -- feche sem salvar antes de tentar de novo.")
         return
-    geral_sheet.getCellByPosition(*CELULA_STATUS_IMPORTACAO).setString(
-        "Importação total concluída com sucesso!" + _sufixo_importacao())
+    geral_sheet.getCellByPosition(*CELULA_STATUS_IMPORTACAO).setString(_status_final_importacao("total"))
 
 
 def importar_parcial(*args):
@@ -574,8 +589,7 @@ def importar_parcial(*args):
             geral_sheet, CELULA_STATUS_IMPORTACAO, "importação parcial", e,
             "A planilha pode ter ficado parcialmente atualizada -- feche sem salvar antes de tentar de novo.")
         return
-    geral_sheet.getCellByPosition(*CELULA_STATUS_IMPORTACAO).setString(
-        "Importação parcial concluída com sucesso!" + _sufixo_importacao())
+    geral_sheet.getCellByPosition(*CELULA_STATUS_IMPORTACAO).setString(_status_final_importacao("parcial"))
 
 
 def _ler_base(base_folder_path, lista_entidades=None):
@@ -869,15 +883,24 @@ def parse_dat_file(file_path, relative_path, all_data, entidades_validas):
         try:
             with open(file_path, 'r', encoding=encoding) as f:
                 lines = f.readlines()
+            if encoding == 'utf-8' and any(ord(c) > 127 for linha in lines for c in linha):
+                # Só conta quando o UTF-8 fez diferença (arquivo puramente ASCII é igual nos
+                # dois): a saída volta em Latin-1, e o usuário precisa saber que o arquivo
+                # mudou de encoding (parecer B6).
+                ACUMULADO_IMPORTACAO['arquivos_utf8'] += 1
             break
         except UnicodeDecodeError:
             continue
-        except IOError as e:
-            print(f"Erro ao ler o arquivo {file_path}: {e}")
+        except OSError as e:
+            # Antes só ia para o console e a importação terminava "com sucesso": o arquivo
+            # ficava fora da planilha, a exportação não o recriava e o #include que aponta
+            # para ele ficava pendurado -- o carregador do SAGE aborta a carga (parecer M1).
+            ACUMULADO_IMPORTACAO['falhas_leitura'].append(f"{relative_path} ({e.strerror or e})")
+            _log_importacao('ERROR', f"Erro ao ler o arquivo {file_path}: {e}", force=True)
             return
 
     # latin-1 (último da lista) decodifica qualquer byte, então `lines` nunca fica None
-    # aqui: a falha de leitura real (IOError) já retornou acima.
+    # aqui: a falha de leitura real (OSError) já retornou acima.
 
     i = 0
     chave_do_arquivo = _chave_do_arquivo(file_path)

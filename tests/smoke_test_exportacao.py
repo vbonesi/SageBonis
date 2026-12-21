@@ -147,6 +147,21 @@ def main():
               len(rotacionados) == 1 and "ID = V1" in ler_latin1(rotacionados[0]))
         check("A3: e o status avisa", r3.backups_rotacionados == 1 and "backup_" in r3.avisos())
 
+        # pasta de destino acessada por symlink: a rotação usa o caminho real
+        real = os.path.join(base, "a3c", "real", "base")
+        os.makedirs(real)
+        atalho = os.path.join(base, "a3c", "atalho")
+        os.symlink(real, atalho)
+        for versao in ("V1", "V2", "V3"):
+            r4 = mod._exportar_folhas([aba("pds", ["sub/pds.dat", "x", "", versao, "", ""])], atalho)
+        rotacionados = [os.path.relpath(os.path.join(r, f), real)
+                        for r, _, fs in os.walk(os.path.join(base, "a3c", "real")) for f in fs
+                        if f.endswith(".bak") and os.path.join(r, f) != os.path.join(real, "sub", "pds.dat.bak")]
+        check("A3: por symlink, o .bak antigo cai em backup_*/<origem>.bak",
+              not r4.erros and rotacionados != []
+              and all(c.startswith("backup_") and c.split(os.sep)[1:] == ["sub", "pds.dat.bak"]
+                      for c in rotacionados))
+
         # ===== B5: código desconhecido na coluna Gera =================================
         destino = os.path.join(base, "b5")
         os.makedirs(destino)

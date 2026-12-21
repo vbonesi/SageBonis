@@ -1,31 +1,46 @@
+# Atenção: no .gitignore, '#' só é comentário no COMEÇO da linha. Comentário na mesma
+# linha do padrão vira parte do padrão e o padrão para de funcionar.
+
 ###############################################################################
 # 1. Arquivos temporários / caches de sistemas operacionais
 ###############################################################################
-.DS_Store          # macOS cria em cada pasta
-Thumbs.db          # Windows thumbnails
-desktop.ini        # idem
+# macOS cria em cada pasta
+.DS_Store
+# miniaturas e configuração de pasta do Windows
+Thumbs.db
+desktop.ini
 
 ###############################################################################
-# 2. Arquivos-lock do OneDrive
+# 2. Arquivos-lock do OneDrive, do Office e do LibreOffice
 ###############################################################################
-*.tmp              # arquivos “hidratados” parciais
-~$*                # prefixo que o Office/OneDrive usa p/ locks
-*.ods#             # sufixo libreoffice calc parcial
+# arquivos "hidratados" parciais
+*.tmp
+# prefixo que o Office/OneDrive usa para locks
+~$*
+# sufixo de arquivo parcial do LibreOffice Calc
+*.ods#
+# lock do LibreOffice (traz usuário e máquina: nunca versionar)
+.~lock.*#
 
 ###############################################################################
 # 3. Editores comuns
 ###############################################################################
-*~                 # backup do nano, emacs etc.
-*.swp              # swap do vim
+# backup do nano, emacs etc.
+*~
+# swap do vim
+*.swp
 *.bak
 *.orig
 
 ###############################################################################
 # 4. Saída gerada pelo próprio script
 ###############################################################################
-backup_*/          # diretórios de backup criados pelas ferramentas de base
-*.tar.gz           # pacotes compactados gerados
-*.log              # logs rotativos podem ficar gigantes
+# diretórios de backup criados pela exportação e pelas ferramentas de base
+backup_*/
+# pacotes compactados gerados
+*.tar.gz
+# logs rotativos podem ficar gigantes
+*.log
 
 ###############################################################################
 # 5. CI / build artefacts (se um dia fizer)
@@ -33,22 +48,23 @@ backup_*/          # diretórios de backup criados pelas ferramentas de base
 /dist/
 /build/
 /coverage/
-
-/*.zip             # releases gerados localmente
+# releases gerados localmente
+/*.zip
 
 ###############################################################################
 # 6. Artefatos de extração do .ods (descartáveis — o .ods é a fonte)
 ###############################################################################
 temp_ods/
 temp_ods_content.xml
-SageBonis.ods.tmp  # arquivo temporário do sync_macro.py inject
-
+# arquivo temporário do sync_macro.py inject
+*.ods.tmp
 
 ###############################################################################
 # 7. Python
 ###############################################################################
 __pycache__/
 *.pyc
+.ruff_cache/
 
 # Auditoria técnica (2026-09-15) — só na nuvem, nunca no git
 auditoria/

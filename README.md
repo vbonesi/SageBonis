@@ -116,8 +116,8 @@ comparando a listagem de todos os registros lidos. Para isso a macro faz, de pro
 
 Normalizações sem consequência para o SAGE: atributo de valor vazio (`OBSRV =`) é omitido (para o carregador
 vazio e ausente são a mesma coisa), a ordem dos atributos no bloco, os comentários (vão para o topo do
-bloco), as linhas em branco, `# include`/`#include` e o fim de linha (a exportação grava sempre `\n`; um
-`.dat` com CRLF volta com LF). Cada arquivo é lido em UTF-8 e, se não for UTF-8 válido, em Latin-1; o status
+bloco), as linhas em branco, `# include`/`#include` e o fim de linha (a exportação usa o do sistema onde a
+planilha roda, LF no Linux e CRLF no Windows, e não o do arquivo original). Cada arquivo é lido em UTF-8 e, se não for UTF-8 válido, em Latin-1; o status
 da importação conta quantos tinham acento em UTF-8, porque eles voltam em Latin-1.
 
 O status também avisa o que a exportação teve de ajustar: quebra de linha dentro de um valor (vira espaço;
@@ -131,7 +131,7 @@ A planilha também contém uma aba auxiliar chamada `opmsk`, que pode ser usada 
 
 ## Precauções e Boas Práticas
 
-- ⚠️ **Backup é Essencial:** A função de exportação **sobrescreve** o arquivo de saída, mas guarda a versão anterior como `.bak` ao lado dela. Se já existir um `.bak` de uma exportação anterior, ele não é apagado: vai para a subpasta `backup_AAAAMMDD-HHMMSS/` da pasta de destino, então o original sobrevive a várias exportações seguidas. O arquivo novo é gravado primeiro num `.tmp` e só então troca de lugar com o antigo, para que uma falha no meio não deixe um `.dat` pela metade.
+- ⚠️ **Backup é Essencial:** A função de exportação **sobrescreve** o arquivo de saída, mas guarda a versão anterior como `.bak` ao lado dela. Se já existir um `.bak` de uma exportação anterior, ele não é apagado: vai para uma subpasta `backup_AAAAMMDD-HHMMSS/` nova da pasta de destino (uma por exportação), então o original sobrevive a várias exportações seguidas. O arquivo novo é gravado primeiro num temporário `.tmp` exclusivo (que não segue link simbólico) e só então troca de lugar com o antigo, para que uma falha no meio não deixe um `.dat` pela metade.
 - **Origem dentro da pasta de destino:** uma Origem que sai da pasta de destino (`../fora.dat`, caminho absoluto) não é gravada e aparece como erro no status.
 - **Caminho Absoluto:** Use o caminho completo (absoluto) para a pasta dos arquivos `.dat` para evitar erros.
 - **Revisão:** Antes de exportar, revise a coluna "Gera" para garantir que apenas os pontos desejados estão marcados com `x` ou `c`.

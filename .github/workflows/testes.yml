@@ -8,6 +8,10 @@ on:
   pull_request:
   workflow_dispatch:
 
+# O token do GitHub só precisa ler o código: nenhum job grava no repositório.
+permissions:
+  contents: read
+
 jobs:
   rapidos:
     name: Smoke test + sincronia (sem LibreOffice)
@@ -20,6 +24,13 @@ jobs:
 
       - name: Compila a macro e a ferramenta de sync
         run: python -m py_compile ImportadorSAGE.py sync_macro.py
+
+      # Só regras que pegam defeito (ver ruff.toml). Versão fixa para a CI não quebrar
+      # sozinha quando sair uma versão nova do ruff com regras novas.
+      - name: Lint (ruff)
+        run: |
+          python -m pip install ruff==0.16.9
+          ruff check .
 
       # O .ods tem sua própria cópia da macro; editar o .py e esquecer de injetar
       # deixava as duas versões divergentes até alguém rodar o status na mão.

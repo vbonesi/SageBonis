@@ -22,7 +22,7 @@ import sys
 import tempfile
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from gramatica_sage import ler_latin1, registros_do_carregador  # noqa: E402
+from gramatica_sage import ler_bytes, ler_latin1, registros_do_carregador  # noqa: E402
 from uno_harness import TesteUno  # noqa: E402
 
 falhas = []
@@ -163,7 +163,7 @@ try:
             for f in fs:
                 rel = os.path.relpath(os.path.join(a, f), pasta_saida)
                 p2 = os.path.join(pasta_saida2, rel)
-                if not os.path.exists(p2) or open(os.path.join(a, f), "rb").read() != open(p2, "rb").read():
+                if not os.path.exists(p2) or ler_bytes(os.path.join(a, f)) != ler_bytes(p2):
                     mudou.append(rel)
         check("exportar duas vezes dá os mesmos bytes", not mudou)
 

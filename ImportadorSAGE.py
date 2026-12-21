@@ -2,6 +2,8 @@
 
 import os
 import re
+import stat
+import tempfile
 import time
 import traceback
 
@@ -1379,6 +1381,39 @@ def _caminho_de_saida(export_folder, relative_path):
     return alvo
 
 
+def _criar_temporario(destino):
+    """(descritor, caminho) de um temporário novo, ao lado de `destino`. O mkstemp cria com
+    O_EXCL e nome único: um link simbólico já presente na pasta nunca é seguido. A
+    permissão fica a do arquivo anterior ou a padrão da umask (o mkstemp criaria 0600)."""
+    descritor, caminho = tempfile.mkstemp(
+        dir=os.path.dirname(destino), prefix=os.path.basename(destino) + ".", suffix=".tmp")
+    try:
+        if os.path.exists(destino):
+            modo = stat.S_IMODE(os.stat(destino).st_mode)
+        else:
+            mascara = os.umask(0)
+            os.umask(mascara)
+            modo = 0o666 & ~mascara
+        os.chmod(caminho, modo)
+    except OSError:
+        pass  # permissão é acessório: o conteúdo ainda precisa ser gravado
+    return descritor, caminho
+
+
+def _criar_pasta_rotacao(raiz):
+    """Cria e devolve a pasta 'backup_AAAAMMDD-HHMMSS' desta exportação, com sufixo -1,
+    -2... se o nome já existe: duas exportações no mesmo segundo não dividem a pasta."""
+    base = os.path.join(raiz, "backup_" + time.strftime('%Y%m%d-%H%M%S'))
+    pasta, n = base, 0
+    while True:
+        try:
+            os.makedirs(pasta)
+            return pasta
+        except FileExistsError:
+            n += 1
+            pasta = f"{base}-{n}"
+
+
 def _gravar_arquivos(export_folder, arquivos, resultado=None):
     """Grava {origem: [blocos]} na pasta de saída, um arquivo por vez, e devolve o
     `resultado` (ResultadoExportacao) com erros e contadores. Um arquivo que falha não
@@ -1389,32 +1424,35 @@ def _gravar_arquivos(export_folder, arquivos, resultado=None):
       os.replace: uma falha no meio não deixa o .dat pela metade;
     - o arquivo anterior vira '<arquivo>.bak', como sempre;
     - se já existe um '.bak' (de uma exportação anterior), ele NÃO é apagado: vai para
-      'backup_AAAAMMDD-HHMMSS/<origem>.bak' na pasta de saída. Antes a segunda exportação
+      'backup_AAAAMMDD-HHMMSS/<origem>.bak' na pasta de saída (uma pasta nova por
+      exportação). Antes a segunda exportação
       apagava o .bak e, com a pasta de saída igual à da base, o original se perdia.
     """
     if resultado is None:
         resultado = ResultadoExportacao()
-    carimbo = time.strftime('%Y%m%d-%H%M%S')
     # _caminho_de_saida devolve caminhos reais: a raiz tem que ser a real também, senão,
     # com a pasta de destino num symlink, o relpath escapa da pasta de rotação.
     raiz = os.path.realpath(export_folder)
-    pasta_rotacao = os.path.join(raiz, f"backup_{carimbo}")
+    pasta_rotacao = None  # criada só quando há um .bak para guardar
     for relative_path, file_content_list in arquivos.items():
         full_output_path = _caminho_de_saida(export_folder, relative_path)
         if full_output_path is None:
             resultado.erros.append(
                 f"Origem '{relative_path}' aponta para fora da pasta de destino; arquivo não gravado")
             continue
-        caminho_tmp = full_output_path + ".tmp"
+        caminho_tmp = None
         try:
             os.makedirs(os.path.dirname(full_output_path), exist_ok=True)
             conteudo, n_subst = _sanitizar_para_latin1("\n\n".join(file_content_list) + "\n")
-            with open(caminho_tmp, 'w', encoding=ENCODING_EXPORTACAO_SAGE) as f:
+            descritor, caminho_tmp = _criar_temporario(full_output_path)
+            with open(descritor, 'w', encoding=ENCODING_EXPORTACAO_SAGE) as f:
                 f.write(conteudo)
 
             if os.path.exists(full_output_path):
                 backup_path = full_output_path + ".bak"
                 if os.path.exists(backup_path):
+                    if pasta_rotacao is None:
+                        pasta_rotacao = _criar_pasta_rotacao(raiz)
                     destino_rotacao = os.path.join(pasta_rotacao, os.path.relpath(backup_path, raiz))
                     os.makedirs(os.path.dirname(destino_rotacao), exist_ok=True)
                     os.replace(backup_path, destino_rotacao)
@@ -1425,7 +1463,7 @@ def _gravar_arquivos(export_folder, arquivos, resultado=None):
         except OSError as e:
             resultado.erros.append(f"Falha ao escrever {relative_path}: {e}")
             try:
-                if os.path.exists(caminho_tmp):
+                if caminho_tmp and os.path.exists(caminho_tmp):
                     os.remove(caminho_tmp)
             except OSError:
                 pass

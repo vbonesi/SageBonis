@@ -162,6 +162,38 @@ def main():
               and all(c.startswith("backup_") and c.split(os.sep)[1:] == ["sub", "pds.dat.bak"]
                       for c in rotacionados))
 
+        # várias exportações no mesmo segundo: cada rotação tem a sua pasta
+        destino = os.path.join(base, "a3d")
+        os.makedirs(destino)
+        relogio = mod.time.strftime
+        mod.time.strftime = lambda *_: "20260101-000000"
+        try:
+            for versao in ("V1", "V2", "V3", "V4"):
+                mod._exportar_folhas([aba("pds", ["pds.dat", "x", "", versao, "", ""])], destino)
+        finally:
+            mod.time.strftime = relogio
+        conteudos = "".join(ler_latin1(os.path.join(r, f)) for r, _, fs in os.walk(destino) for f in fs)
+        check("A3: no mesmo segundo nenhuma geração é sobrescrita",
+              all("ID = " + v in conteudos for v in ("V1", "V2", "V3", "V4")))
+
+        # ===== A2: temporário não segue link simbólico ================================
+        raiz_tmp = os.path.join(base, "tmp_link")
+        destino = os.path.join(raiz_tmp, "saida")
+        os.makedirs(destino)
+        fora = os.path.join(raiz_tmp, "fora.txt")
+        with open(fora, "w", encoding="latin-1") as f:
+            f.write("INTOCADO")
+        os.symlink(fora, os.path.join(destino, "pds.dat.tmp"))
+        r5 = mod._exportar_folhas([aba("pds", ["pds.dat", "x", "", "V1", "", ""])], destino)
+        saida = os.path.join(destino, "pds.dat")
+        check("A2: um '.tmp' que já é link não é seguido",
+              not r5.erros and ler_latin1(fora) == "INTOCADO")
+        check("A2: e o .dat é um arquivo comum, não o link",
+              not os.path.islink(saida) and "ID = V1" in ler_latin1(saida))
+        os.chmod(saida, 0o640)
+        mod._exportar_folhas([aba("pds", ["pds.dat", "x", "", "V2", "", ""])], destino)
+        check("A3: o .dat novo mantém a permissão do anterior", os.stat(saida).st_mode & 0o777 == 0o640)
+
         # ===== B5: código desconhecido na coluna Gera =================================
         destino = os.path.join(base, "b5")
         os.makedirs(destino)

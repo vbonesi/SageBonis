@@ -2,6 +2,8 @@
 
 import os
 import re
+import stat
+import tempfile
 import time
 import traceback
 
@@ -11,8 +13,9 @@ import traceback
 # Este script é utilizado como macro no LibreOffice Calc para importar e exportar arquivos .dat
 # do Sistema Aberto de Gerenciamento de Energia (SAGE).
 #
-# A partir desta versão, o script lê dinamicamente as configurações de
-# ordenação, cores e validação das abas "MaisUsadas" e "EntidadesValoresAtributos".
+# O script lê dinamicamente a ordem das abas, as cores e a prioridade de colunas da aba
+# "MaisUsadas". A antiga validação pela aba "EntidadeAtributoValor" foi removida; a aba
+# continua na planilha como referência e é ignorada na importação e na exportação.
 #
 # Adicionado a aba cores para facilitar a aplicação de temas de cores.
 # Correção de importação de comentarios
@@ -33,6 +36,12 @@ import traceback
 #
 # Desenvolvido para rodar com a planilha SageBonis.ods
 # Duvidas/Bugs/Sugestões - Victor Bonesi - https://github.com/vbonesi/SageBonis/issues
+# Histórico de versões: CHANGELOG.md.
+
+# Versão da macro. Fonte única: o cabeçalho acima, o README e o CHANGELOG.md são conferidos
+# contra ela por tests/smoke_test_consistencia.py (antes a versão era atualizada à mão em
+# três lugares e era fácil esquecer um).
+__version__ = "1.0.1"
 
 # ===============================================================
 # ==================== CONFIGURAÇÃO GERAL =======================
@@ -76,14 +85,13 @@ CABEÇALHO_COLUNA_ORIGEM = "Origem"
 CABEÇALHO_COLUNA_CONTROLE = "Gera"
 CABEÇALHO_COLUNA_DADOS = "Comentario/Include"
 
-# --- NOVO: Cores para Linhas Alternadas (Efeito Zebra) ---
-# Cores em formato numérico (Decimal de Hex BGR: Blue-Green-Red)
+# --- Cores para Linhas Alternadas (Efeito Zebra) ---
+# Cores em formato numérico do LibreOffice: inteiro 0xRRGGBB (R * 65536 + G * 256 + B).
 COR_LINHA_PAR = 16777215   # Branco (0xFFFFFF)
 COR_LINHA_IMPAR = 15790320  # Cinza muito claro (0xF0F0F0)
 
 # --- Constantes Técnicas ---
 FLAGS_LIMPAR_TUDO = 1048575
-LIMITE_CARACTERES_VALIDACAO = 250 # Manteremos para a próxima etapa
 
 # --- Codificação dos Arquivos DAT do SAGE ---
 ENCODING_EXPORTACAO_SAGE = 'latin-1'  # ISO-8859-1 (padrão esperado pelo SAGE)
@@ -129,6 +137,7 @@ WATCHDOG_MAX_ITERACOES_SEM_PROGRESSO = 1000
 # linhas fora do formato mantidas como comentário, atributos repetidos num bloco e
 # arquivos vazios marcados. Antes isso eram avisos no console, que ninguém lê.
 ACUMULADO_IMPORTACAO = {'preservadas': 0, 'repetidos': 0, 'arquivo_vazio': 0,
+                        'arquivos_utf8': 0, 'falhas_leitura': [],
                         'abas_esvaziadas': [], 'ignoradas': []}
 
 
@@ -400,15 +409,12 @@ class SageConfig:
         self.ordem_entidades = []
         self.cores_entidades = {}
         self.ordem_atributos = {}
-        self.regras_validacao = {} # Mantido por segurança, mas não será preenchido
         
         self._carregar_configuracoes()
 
     def _carregar_configuracoes(self):
         """Método principal para chamar os carregadores."""
         self._carregar_mais_usadas()
-        # A LINHA ABAIXO FOI REMOVIDA:
-        # self._carregar_validacao()
 
     def _carregar_mais_usadas(self):
         """Lê a aba 'MaisUsadas' para obter ordem, cores e atributos prioritários."""
@@ -419,12 +425,15 @@ class SageConfig:
             data_range = cursor.getRangeAddress()
             data = sheet.getCellRangeByPosition(0, 0, data_range.EndColumn, data_range.EndRow).getDataArray()
 
-            if not data or len(data) < 2: return
+            if not data or len(data) < 2:
+                return
 
             for row_idx, row_data in enumerate(data[1:], 1):
-                if not row_data or not row_data[0]: continue
+                if not row_data or not row_data[0]:
+                    continue
                 entidade_nome = str(row_data[0]).lower().strip()
-                if not entidade_nome: continue
+                if not entidade_nome:
+                    continue
 
                 self.ordem_entidades.append(entidade_nome)
                 cell = sheet.getCellByPosition(0, row_idx)
@@ -432,14 +441,12 @@ class SageConfig:
                 atributos = [str(attr).upper() for attr in row_data[1:] if attr]
                 if atributos:
                     self.ordem_atributos[entidade_nome] = atributos
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001 -- config é acessório (ver abaixo)
             # Config é acessório: sem ela a importação ainda roda, só perde a ordem
             # das entidades, as cores por aba e a prioridade de colunas. Por isso
             # avisa e segue, em vez de derrubar a macro inteira.
             print("AVISO: a aba '%s' não pôde ser lida (%s: %s). A importação segue sem "
                   "ordem/cores configuradas." % (NOME_ABA_MAIS_USADAS, type(e).__name__, e))
-
-    # A FUNÇÃO _carregar_validacao FOI COMPLETAMENTE REMOVIDA DESTA CLASSE
 
 # ===============================================================
 # ================= FUNÇÕES DE IMPORTAÇÃO =======================
@@ -455,8 +462,29 @@ def _reportar_falha_inesperada(geral_sheet, celula_status, acao, excecao, conseq
     mensagem = f"ERRO: falha inesperada durante a {acao} ({type(excecao).__name__}: {excecao}). {consequencia}"
     try:
         geral_sheet.getCellByPosition(*celula_status).setString(mensagem)
-    except Exception:
+    except Exception:  # noqa: BLE001 -- sem aba para o status, sobra o console
         print(mensagem)
+
+
+def _preparar(doc, celula_caminho, celula_status, mensagem_pasta_invalida):
+    """Preâmbulo comum dos quatro pontos de entrada: localiza a aba Geral e lê a pasta da
+    célula `celula_caminho`. Devolve (aba_geral, pasta), ou (None, None) quando não dá para
+    seguir -- nesse caso o motivo já foi escrito no status (ou no console, se nem a aba
+    Geral existe). Antes cada macro repetia este bloco com pequenas diferenças."""
+    geral_sheet = None
+    try:
+        geral_sheet = _get_sheet(doc, NOME_ABA_GERAL)
+        pasta = geral_sheet.getCellByPosition(*celula_caminho).getString()
+        if not os.path.isdir(pasta):
+            geral_sheet.getCellByPosition(*celula_status).setString(mensagem_pasta_invalida)
+            return None, None
+    except Exception as e:  # noqa: BLE001 -- numa macro o erro tem que chegar ao status
+        if geral_sheet:
+            geral_sheet.getCellByPosition(*celula_status).setString(f"ERRO: Falha ao ler configurações. {e}")
+        else:
+            print(f"ERRO: Falha ao localizar a aba '{NOME_ABA_GERAL}'. {e}")
+        return None, None
+    return geral_sheet, pasta
 
 
 def _ler_entidades_parciais(geral_sheet):
@@ -489,6 +517,9 @@ def _sufixo_importacao():
     n = ACUMULADO_IMPORTACAO['repetidos']
     if n:
         partes.append(f"{n} atributo(s) repetido(s) num bloco (vale o último; o anterior virou comentário)")
+    n = ACUMULADO_IMPORTACAO['arquivos_utf8']
+    if n:
+        partes.append(f"{n} arquivo(s) lido(s) em UTF-8: a exportação os grava em Latin-1")
     ignoradas = ACUMULADO_IMPORTACAO['ignoradas']
     if ignoradas:
         partes.append(f"{len(ignoradas)} entidade(s) NÃO importada(s) porque o nome coincide com uma aba "
@@ -501,35 +532,35 @@ def _sufixo_importacao():
     return f" ({'; '.join(partes)})" if partes else ""
 
 
+def _status_final_importacao(tipo):
+    """Texto do status ao fim de uma importação. Arquivo que não pôde ser lido é ERRO, não
+    aviso: ele fica fora da planilha e a exportação não o recria."""
+    falhas = ACUMULADO_IMPORTACAO['falhas_leitura']
+    if falhas:
+        nomes = "; ".join(falhas[:5]) + ("..." if len(falhas) > 5 else "")
+        return (f"ERRO: importação {tipo} terminou, mas {len(falhas)} arquivo(s) não puderam ser "
+                f"lidos e ficaram de fora (a exportação não vai recriá-los): {nomes}"
+                + _sufixo_importacao())
+    return f"Importação {tipo} concluída com sucesso!" + _sufixo_importacao()
+
+
 def importar_dats(*args):
     doc = XSCRIPTCONTEXT.getDocument() # type: ignore
-    # Mantém a variável inicializada para que o bloco except não tente escrever
-    # status em uma aba que falhou ao ser localizada.
-    geral_sheet = None
-    try:
-        geral_sheet = _get_sheet(doc, NOME_ABA_GERAL)
-        path_cell = geral_sheet.getCellByPosition(*CELULA_CAMINHO_IMPORTACAO)
-        folder_path = path_cell.getString()
-        if not os.path.isdir(folder_path):
-            geral_sheet.getCellByPosition(*CELULA_STATUS_IMPORTACAO).setString("ERRO: O caminho especificado não é uma pasta válida.")
-            return
-    except Exception as e:
-        if geral_sheet:
-            geral_sheet.getCellByPosition(*CELULA_STATUS_IMPORTACAO).setString(f"ERRO: Falha ao ler configurações. {e}")
-        else:
-            print(f"ERRO: Falha ao localizar a aba '{NOME_ABA_GERAL}'. {e}")
+    geral_sheet, folder_path = _preparar(
+        doc, CELULA_CAMINHO_IMPORTACAO, CELULA_STATUS_IMPORTACAO,
+        "ERRO: O caminho especificado não é uma pasta válida.")
+    if geral_sheet is None:
         return
 
     geral_sheet.getCellByPosition(*CELULA_STATUS_IMPORTACAO).setString("Processando importação total...")
     try:
         _executar_importacao(doc, folder_path, lista_entidades=None, modo_importacao='REPLACE')
-    except Exception as e:
+    except Exception as e:  # noqa: BLE001 -- macro: todo erro inesperado vai para o status
         _reportar_falha_inesperada(
             geral_sheet, CELULA_STATUS_IMPORTACAO, "importação total", e,
             "A planilha pode ter ficado parcialmente atualizada -- feche sem salvar antes de tentar de novo.")
         return
-    geral_sheet.getCellByPosition(*CELULA_STATUS_IMPORTACAO).setString(
-        "Importação total concluída com sucesso!" + _sufixo_importacao())
+    geral_sheet.getCellByPosition(*CELULA_STATUS_IMPORTACAO).setString(_status_final_importacao("total"))
 
 
 def importar_parcial(*args):
@@ -537,22 +568,10 @@ def importar_parcial(*args):
     controller = doc.getCurrentController()
     active_sheet = controller.getActiveSheet()
     active_sheet_name = active_sheet.getName()
-    # A aba Geral pode não ser encontrada se o arquivo for alterado manualmente;
-    # por isso o tratamento de erro precisa funcionar mesmo sem geral_sheet.
-    geral_sheet = None
-    
-    try:
-        geral_sheet = _get_sheet(doc, NOME_ABA_GERAL)
-        path_cell = geral_sheet.getCellByPosition(*CELULA_CAMINHO_IMPORTACAO)
-        folder_path = path_cell.getString()
-        if not os.path.isdir(folder_path):
-            geral_sheet.getCellByPosition(*CELULA_STATUS_IMPORTACAO).setString("ERRO: O caminho especificado não é uma pasta válida.")
-            return
-    except Exception as e:
-        if geral_sheet:
-            geral_sheet.getCellByPosition(*CELULA_STATUS_IMPORTACAO).setString(f"ERRO: Falha ao ler configurações. {e}")
-        else:
-            print(f"ERRO: Falha ao localizar a aba '{NOME_ABA_GERAL}'. {e}")
+    geral_sheet, folder_path = _preparar(
+        doc, CELULA_CAMINHO_IMPORTACAO, CELULA_STATUS_IMPORTACAO,
+        "ERRO: O caminho especificado não é uma pasta válida.")
+    if geral_sheet is None:
         return
 
     entidades_a_importar = []
@@ -569,13 +588,12 @@ def importar_parcial(*args):
     geral_sheet.getCellByPosition(*CELULA_STATUS_IMPORTACAO).setString(f"Processando importação de: {', '.join(entidades_a_importar)}...")
     try:
         _executar_importacao(doc, folder_path, lista_entidades=entidades_a_importar, modo_importacao=modo)
-    except Exception as e:
+    except Exception as e:  # noqa: BLE001 -- macro: todo erro inesperado vai para o status
         _reportar_falha_inesperada(
             geral_sheet, CELULA_STATUS_IMPORTACAO, "importação parcial", e,
             "A planilha pode ter ficado parcialmente atualizada -- feche sem salvar antes de tentar de novo.")
         return
-    geral_sheet.getCellByPosition(*CELULA_STATUS_IMPORTACAO).setString(
-        "Importação parcial concluída com sucesso!" + _sufixo_importacao())
+    geral_sheet.getCellByPosition(*CELULA_STATUS_IMPORTACAO).setString(_status_final_importacao("parcial"))
 
 
 def _ler_base(base_folder_path, lista_entidades=None):
@@ -667,12 +685,11 @@ def _executar_importacao(doc, base_folder_path, lista_entidades, modo_importacao
     """
     Função interna que executa a importação, agora usando as configurações carregadas.
     """
-    # ALTERAÇÃO: Carrega as configurações da planilha
     config = SageConfig(doc)
     all_data = _ler_base(base_folder_path, lista_entidades)
     prioridade_entidades = {entidade: idx for idx, entidade in enumerate(config.ordem_entidades)}
 
-    # ALTERAÇÃO: Ordena as entidades a serem escritas com base na configuração
+    # Ordena as entidades a escrever pela ordem configurada na aba MaisUsadas.
     entidades_importadas = all_data.keys()
     abas_ordenadas = sorted(
         entidades_importadas,
@@ -722,7 +739,7 @@ def _mover_aba_para_o_fim(doc, nome):
             if novos == nomes:  # não saiu do lugar: insistir seria laço infinito
                 return
             nomes = novos
-    except Exception:
+    except Exception:  # noqa: BLE001 -- a ordem das abas nunca derruba a importação
         pass  # nunca vale perder a importação por causa da ordem das abas
 
 
@@ -822,7 +839,8 @@ def write_to_sheet(doc, sheet_name, pontos_importados, modo, config):
         if last_row > 0:
             gera_col_range = sheet.getCellRangeByPosition(gera_col_idx, 1, gera_col_idx, last_row)
             gera_col_range.HoriJustify = 2
-    except ValueError: pass 
+    except ValueError:
+        pass
 
     # Largura Ótima das Colunas
     columns = sheet.getColumns()
@@ -832,8 +850,6 @@ def write_to_sheet(doc, sheet_name, pontos_importados, modo, config):
     # Pintura das linhas alternadas: linhas de dados + 20 linhas extras.
     if last_row > 0:
         _pintar_linhas_alternadas(doc, sheet, last_col, last_row)
-
-    # O BLOCO DE CÓDIGO PARA VALIDAÇÃO DE DADOS FOI COMPLETAMENTE REMOVIDO
 
 
 def _pintar_linhas_alternadas(doc, sheet, last_col, last_row):
@@ -869,15 +885,24 @@ def parse_dat_file(file_path, relative_path, all_data, entidades_validas):
         try:
             with open(file_path, 'r', encoding=encoding) as f:
                 lines = f.readlines()
+            if encoding == 'utf-8' and any(ord(c) > 127 for linha in lines for c in linha):
+                # Só conta quando o UTF-8 fez diferença (arquivo puramente ASCII é igual nos
+                # dois): a saída volta em Latin-1, e o usuário precisa saber que o arquivo
+                # mudou de encoding (parecer B6).
+                ACUMULADO_IMPORTACAO['arquivos_utf8'] += 1
             break
         except UnicodeDecodeError:
             continue
-        except IOError as e:
-            print(f"Erro ao ler o arquivo {file_path}: {e}")
+        except OSError as e:
+            # Antes só ia para o console e a importação terminava "com sucesso": o arquivo
+            # ficava fora da planilha, a exportação não o recriava e o #include que aponta
+            # para ele ficava pendurado -- o carregador do SAGE aborta a carga (parecer M1).
+            ACUMULADO_IMPORTACAO['falhas_leitura'].append(f"{relative_path} ({e.strerror or e})")
+            _log_importacao('ERROR', f"Erro ao ler o arquivo {file_path}: {e}", force=True)
             return
 
     # latin-1 (último da lista) decodifica qualquer byte, então `lines` nunca fica None
-    # aqui: a falha de leitura real (IOError) já retornou acima.
+    # aqui: a falha de leitura real (OSError) já retornou acima.
 
     i = 0
     chave_do_arquivo = _chave_do_arquivo(file_path)
@@ -1116,38 +1141,28 @@ def _abas_nao_entidade():
 
 def exportar_dats(*args):
     doc = XSCRIPTCONTEXT.getDocument() # type: ignore
-    # Mesma proteção das rotinas de importação: evita erro secundário no except
-    # quando a aba Geral não existe ou foi renomeada.
-    geral_sheet = None
-    try:
-        geral_sheet = _get_sheet(doc, NOME_ABA_GERAL)
-        export_path_cell = geral_sheet.getCellByPosition(*CELULA_CAMINHO_EXPORTACAO)
-        export_folder = export_path_cell.getString()
-        if not os.path.isdir(export_folder):
-            geral_sheet.getCellByPosition(*CELULA_STATUS_EXPORTACAO).setString("ERRO: O caminho de destino não é uma pasta válida.")
-            return
-    except Exception as e:
-        if geral_sheet:
-            geral_sheet.getCellByPosition(*CELULA_STATUS_EXPORTACAO).setString(f"ERRO: Falha ao ler configurações. {e}")
-        else:
-            print(f"ERRO: Falha ao localizar a aba '{NOME_ABA_GERAL}'. {e}")
+    geral_sheet, export_folder = _preparar(
+        doc, CELULA_CAMINHO_EXPORTACAO, CELULA_STATUS_EXPORTACAO,
+        "ERRO: O caminho de destino não é uma pasta válida.")
+    if geral_sheet is None:
         return
 
     geral_sheet.getCellByPosition(*CELULA_STATUS_EXPORTACAO).setString("Processando exportação total...")
     abas_a_exportar = _abas_de_entidade(doc)
     try:
-        erros, total_substituicoes, total_sem_origem = _exportar_folhas(abas_a_exportar, export_folder)
-    except Exception as e:
+        resultado = _exportar_folhas(abas_a_exportar, export_folder)
+    except Exception as e:  # noqa: BLE001 -- macro: todo erro inesperado vai para o status
         _reportar_falha_inesperada(
             geral_sheet, CELULA_STATUS_EXPORTACAO, "exportação", e,
             "Parte dos .dat pode já ter sido gravada; a versão anterior de cada um está no .bak ao lado.")
         return
 
-    if erros:
-        geral_sheet.getCellByPosition(*CELULA_STATUS_EXPORTACAO).setString(f"ERRO: {'; '.join(erros)}")
+    if resultado.erros:
+        geral_sheet.getCellByPosition(*CELULA_STATUS_EXPORTACAO).setString(
+            f"ERRO: {'; '.join(resultado.erros)}{resultado.avisos()}")
     else:
-        aviso = _avisos_exportacao(total_substituicoes, total_sem_origem)
-        geral_sheet.getCellByPosition(*CELULA_STATUS_EXPORTACAO).setString(f"Exportação total concluída com sucesso!{aviso}")
+        geral_sheet.getCellByPosition(*CELULA_STATUS_EXPORTACAO).setString(
+            f"Exportação total concluída com sucesso!{resultado.avisos()}")
 
 
 def exportar_parcial(*args):
@@ -1155,22 +1170,10 @@ def exportar_parcial(*args):
     controller = doc.getCurrentController()
     active_sheet = controller.getActiveSheet()
     active_sheet_name = active_sheet.getName()
-    # Exportação parcial também depende da aba Geral para ler pasta/lista.
-    # Inicializar com None permite emitir diagnóstico seguro em caso de falha.
-    geral_sheet = None
-    
-    try:
-        geral_sheet = _get_sheet(doc, NOME_ABA_GERAL)
-        export_path_cell = geral_sheet.getCellByPosition(*CELULA_CAMINHO_EXPORTACAO)
-        export_folder = export_path_cell.getString()
-        if not os.path.isdir(export_folder):
-            geral_sheet.getCellByPosition(*CELULA_STATUS_EXPORTACAO).setString("ERRO: O caminho de destino não é uma pasta válida.")
-            return
-    except Exception as e:
-        if geral_sheet:
-            geral_sheet.getCellByPosition(*CELULA_STATUS_EXPORTACAO).setString(f"ERRO: Falha ao ler configurações. {e}")
-        else:
-            print(f"ERRO: Falha ao localizar a aba '{NOME_ABA_GERAL}'. {e}")
+    geral_sheet, export_folder = _preparar(
+        doc, CELULA_CAMINHO_EXPORTACAO, CELULA_STATUS_EXPORTACAO,
+        "ERRO: O caminho de destino não é uma pasta válida.")
+    if geral_sheet is None:
         return
 
     abas_a_exportar = []
@@ -1193,32 +1196,69 @@ def exportar_parcial(*args):
     try:
         # As outras abas entram só como contexto: um .dat que várias abas alimentam sai
         # inteiro, não só com as linhas da aba exportada (ver _exportar_folhas).
-        erros, total_substituicoes, total_sem_origem = _exportar_folhas(
-            abas_a_exportar, export_folder, contexto=_abas_de_entidade(doc))
-    except Exception as e:
+        resultado = _exportar_folhas(abas_a_exportar, export_folder, contexto=_abas_de_entidade(doc))
+    except Exception as e:  # noqa: BLE001 -- macro: todo erro inesperado vai para o status
         _reportar_falha_inesperada(
             geral_sheet, CELULA_STATUS_EXPORTACAO, "exportação", e,
             "Parte dos .dat pode já ter sido gravada; a versão anterior de cada um está no .bak ao lado.")
         return
 
-    if erros:
-        geral_sheet.getCellByPosition(*CELULA_STATUS_EXPORTACAO).setString(f"ERRO: {'; '.join(erros)}")
+    if resultado.erros:
+        geral_sheet.getCellByPosition(*CELULA_STATUS_EXPORTACAO).setString(
+            f"ERRO: {'; '.join(resultado.erros)}{resultado.avisos()}")
     else:
-        aviso = _avisos_exportacao(total_substituicoes, total_sem_origem)
-        geral_sheet.getCellByPosition(*CELULA_STATUS_EXPORTACAO).setString(f"Exportação parcial concluída com sucesso!{aviso}")
+        geral_sheet.getCellByPosition(*CELULA_STATUS_EXPORTACAO).setString(
+            f"Exportação parcial concluída com sucesso!{resultado.avisos()}")
 
 
-def _avisos_exportacao(total_substituicoes, total_sem_origem):
-    """Sufixo de aviso do status da exportação -- string vazia quando não há o que avisar.
+class ResultadoExportacao:
+    """O que uma exportação produziu e o que ela teve que tratar -- é o que vai para o
+    status. Antes eram tuplas posicionais que cresciam a cada aviso novo."""
 
-    Agrega o que a exportação silenciava: linhas ignoradas por não terem "Origem"
-    (auditoria #8) e caracteres sem equivalente em Latin-1 trocados por '?'."""
-    partes = []
-    if total_sem_origem:
-        partes.append(f"{total_sem_origem} linha(s) sem Origem ignorada(s)")
-    if total_substituicoes:
-        partes.append(f"{total_substituicoes} caractere(s) sem equivalente em Latin-1 substituído(s) por '?'")
-    return f" ({'; '.join(partes)})" if partes else ""
+    def __init__(self):
+        self.erros = []
+        self.substituicoes = 0           # caracteres sem equivalente em latin-1 -> '?'
+        self.sem_origem = 0              # linhas sem Origem (não há para onde gravar)
+        self.quebras_de_linha = 0        # valores com quebra de linha trocada por espaço
+        self.codigos_desconhecidos = 0   # linhas com código fora de x c n i u q na Gera
+        self.backups_rotacionados = 0    # .bak anteriores guardados em backup_AAAAMMDD-HHMMSS/
+
+    def avisos(self):
+        """Sufixo de aviso do status da exportação -- string vazia quando não há o que avisar.
+
+        Agrega o que a exportação silenciava: linhas ignoradas por não terem "Origem"
+        (auditoria #8), caracteres sem equivalente em Latin-1 trocados por '?', quebras de
+        linha dentro de um valor e códigos desconhecidos na coluna Gera."""
+        partes = []
+        if self.sem_origem:
+            partes.append(f"{self.sem_origem} linha(s) sem Origem ignorada(s)")
+        if self.codigos_desconhecidos:
+            partes.append(f"{self.codigos_desconhecidos} linha(s) com código desconhecido na coluna "
+                          f"Gera ignorada(s) (válidos: x c n i u q)")
+        if self.quebras_de_linha:
+            partes.append(f"{self.quebras_de_linha} valor(es) com quebra de linha: a quebra virou espaço")
+        if self.substituicoes:
+            partes.append(f"{self.substituicoes} caractere(s) sem equivalente em Latin-1 substituído(s) por '?'")
+        if self.backups_rotacionados:
+            partes.append(f"{self.backups_rotacionados} .bak anterior(es) guardado(s) na pasta backup_ da "
+                          f"exportação")
+        return f" ({'; '.join(partes)})" if partes else ""
+
+
+CODIGOS_GERA_VALIDOS = {CODIGO_BLOCO_ATIVO, CODIGO_BLOCO_COMENTADO, CODIGO_COMENTARIO_SIMPLES,
+                        CODIGO_INCLUDE, CODIGO_INCLUDE_COMENTADO, CODIGO_IGNORAR_LINHA}
+
+_RE_QUEBRA_DE_LINHA = re.compile(r'\r\n|\r|\n')
+
+
+def _uma_linha(texto):
+    """(texto_sem_quebra, teve_quebra). Um valor de atributo, cabeçalho ou caminho de
+    #include ocupa UMA linha no .dat. Uma quebra dentro dele (Alt+Enter ou texto colado
+    na célula) partia o valor: num bloco comentado a continuação saía SEM ';' e virava
+    atributo do registro ativo anterior do arquivo -- corrupção silenciosa de outro ponto
+    (parecer de 21/12/2026, A1). A quebra vira espaço e a exportação avisa no status."""
+    novo = _RE_QUEBRA_DE_LINHA.sub(' ', texto)
+    return novo, novo != texto
 
 
 def _abas_de_entidade(doc):
@@ -1226,22 +1266,28 @@ def _abas_de_entidade(doc):
     return [s for s in doc.getSheets() if s.getName().lower() not in _abas_nao_entidade()]
 
 
-def _coletar_folha(sheet):
-    """Lê uma aba e devolve (erro_ou_None, {origem: [blocos de texto]}, n_linhas_sem_origem).
+def _coletar_folha(sheet, resultado=None):
+    """Lê uma aba e devolve (erro_ou_None, {origem: [blocos de texto]}).
 
     Só lê: quem grava é _gravar_arquivos. A separação existe porque UM .dat pode ser
     alimentado por mais de uma aba (um 'pdf_1.dat' tem PDF e, se começa por um #include,
     uma linha na aba 'pdf_1' -- a aba do nome do arquivo --, além dos blocos na 'pdf').
     Gravar aba por aba fazia a segunda sobrescrever a primeira, e a primeira ia parar no
     .bak: parte do conteúdo sumia do .dat (medido em bases reais).
+
+    Os contadores de aviso (sem Origem, quebra de linha, código desconhecido) vão para
+    `resultado`, quando informado.
     """
+    if resultado is None:
+        resultado = ResultadoExportacao()
     sheet_name = sheet.getName()
     cursor = sheet.createCursor()
     cursor.gotoEndOfUsedArea(False)
     data_range = cursor.getRangeAddress()
     data_array = sheet.getCellRangeByPosition(0, 0, data_range.EndColumn, data_range.EndRow).getDataArray()
 
-    if not data_array or len(data_array) < 2: return None, {}, 0
+    if not data_array or len(data_array) < 2:
+        return None, {}
 
     headers = data_array[0]
     try:
@@ -1249,39 +1295,58 @@ def _coletar_folha(sheet):
         gera_col_idx = headers.index(CABEÇALHO_COLUNA_CONTROLE)
         dados_col_idx = headers.index(CABEÇALHO_COLUNA_DADOS)
     except ValueError:
-        return f"Aba '{sheet_name}' não possui as colunas 'Origem', 'Gera' ou 'Dados'.", {}, 0
+        return (f"Aba '{sheet_name}' não possui as colunas '{CABEÇALHO_COLUNA_ORIGEM}', "
+                f"'{CABEÇALHO_COLUNA_CONTROLE}' ou '{CABEÇALHO_COLUNA_DADOS}'."), {}
+
+    colunas_fixas = (CABEÇALHO_COLUNA_ORIGEM, CABEÇALHO_COLUNA_CONTROLE, CABEÇALHO_COLUNA_DADOS)
+    colunas_atributo = []
+    for col_idx, header in enumerate(headers):
+        if header in colunas_fixas:
+            continue
+        nome, quebrou = _uma_linha(str(header))
+        if quebrou:
+            resultado.quebras_de_linha += 1
+        colunas_atributo.append((col_idx, nome))
 
     dados_agrupados_por_arquivo = {}
-    linhas_sem_origem = 0
 
     for row_data in data_array[1:]:
-        if len(row_data) <= max(origem_col_idx, gera_col_idx, dados_col_idx): continue
+        if len(row_data) <= max(origem_col_idx, gera_col_idx, dados_col_idx):
+            continue
         origem_path = str(row_data[origem_col_idx])
-        control_code = str(row_data[gera_col_idx]).lower()
-        if not control_code or control_code == CODIGO_IGNORAR_LINHA: continue
+        control_code = str(row_data[gera_col_idx]).strip().lower()
+        if not control_code or control_code == CODIGO_IGNORAR_LINHA:
+            continue
+        if control_code not in CODIGOS_GERA_VALIDOS:
+            # 'X1', 'y'... a linha sumia da exportação sem contagem nenhuma (parecer B5).
+            resultado.codigos_desconhecidos += 1
+            continue
         if not origem_path:
             # Sem "Origem" não há destino: ponto criado à mão na planilha nunca chegava
             # ao .dat e nada avisava (auditoria #8). Continua não exportando -- não dá
             # pra adivinhar o arquivo --, mas agora aparece no status.
-            linhas_sem_origem += 1
+            resultado.sem_origem += 1
             continue
         dados_agrupados_por_arquivo.setdefault(origem_path, [])
         bloco_final = None
         dado_principal = str(row_data[dados_col_idx])
-        if control_code == CODIGO_INCLUDE and dado_principal:
-            bloco_final = f'#include {dado_principal}'
-        elif control_code == CODIGO_INCLUDE_COMENTADO and dado_principal:
-            bloco_final = f';#include {dado_principal}'
+        if control_code in (CODIGO_INCLUDE, CODIGO_INCLUDE_COMENTADO) and dado_principal:
+            caminho, quebrou = _uma_linha(dado_principal)
+            resultado.quebras_de_linha += quebrou
+            prefixo = '#include' if control_code == CODIGO_INCLUDE else ';#include'
+            bloco_final = f"{prefixo} {caminho.rstrip()}"
         elif control_code == CODIGO_COMENTARIO_SIMPLES:
-            bloco_final = f';{dado_principal}'
-        elif control_code in [CODIGO_BLOCO_ATIVO, CODIGO_BLOCO_COMENTADO]:
-            comment_lines = [line for line in dado_principal.splitlines()]
+            # Comentário de várias linhas: cada linha com o seu ';' (antes só a primeira
+            # levava, e as demais entravam no .dat como texto solto).
+            bloco_final = "\n".join(f';{line}' for line in (dado_principal.splitlines() or ['']))
+        elif control_code in (CODIGO_BLOCO_ATIVO, CODIGO_BLOCO_COMENTADO):
+            comment_lines = dado_principal.splitlines()
             attribute_lines = []
-            for col_idx, header in enumerate(headers):
-                if header in [CABEÇALHO_COLUNA_ORIGEM, CABEÇALHO_COLUNA_CONTROLE, CABEÇALHO_COLUNA_DADOS]:
-                    continue
+            for col_idx, header in colunas_atributo:
                 value = str(row_data[col_idx]) if len(row_data) > col_idx else ""
                 if value:
+                    value, quebrou = _uma_linha(value)
+                    resultado.quebras_de_linha += quebrou
                     attribute_lines.append(f"\t{header} = {value}")
 
             if comment_lines or attribute_lines:
@@ -1297,41 +1362,116 @@ def _coletar_folha(sheet):
         if bloco_final is not None:
             dados_agrupados_por_arquivo[origem_path].append(bloco_final)
 
-    return None, dados_agrupados_por_arquivo, linhas_sem_origem
+    return None, dados_agrupados_por_arquivo
 
 
-def _gravar_arquivos(export_folder, arquivos):
-    """Grava {origem: [blocos]} na pasta de saída, um arquivo por vez, com .bak do
-    anterior. Devolve (lista_de_erros, n_substituicoes) -- n_substituicoes é a soma de
-    caracteres sem equivalente em latin-1 trocados por '?' ao longo de todos os arquivos.
-    Um arquivo que falha não impede a gravação dos demais."""
-    total_substituicoes = 0
-    erros = []
-    for relative_path, file_content_list in arquivos.items():
+def _caminho_de_saida(export_folder, relative_path):
+    """Caminho absoluto de gravação da Origem `relative_path`, ou None se ela sair da
+    pasta de destino. A coluna Origem é texto livre de uma planilha que circula: um
+    '../fora.dat' ou um caminho absoluto gravava fora da pasta escolhida e podia
+    sobrescrever qualquer arquivo (parecer A2). A importação já se protegia disso nos
+    #include; a exportação passa a recusar do mesmo jeito."""
+    rel = str(relative_path).strip().replace('\\', '/')
+    if not rel or os.path.isabs(rel) or re.match(r'^[A-Za-z]:', rel):
+        return None
+    raiz = os.path.realpath(export_folder)
+    alvo = os.path.realpath(os.path.join(raiz, rel))
+    if alvo == raiz or os.path.commonpath([raiz, alvo]) != raiz:
+        return None
+    return alvo
+
+
+def _criar_temporario(destino):
+    """(descritor, caminho) de um temporário novo, ao lado de `destino`. O mkstemp cria com
+    O_EXCL e nome único: um link simbólico já presente na pasta nunca é seguido. A
+    permissão fica a do arquivo anterior ou a padrão da umask (o mkstemp criaria 0600)."""
+    descritor, caminho = tempfile.mkstemp(
+        dir=os.path.dirname(destino), prefix=os.path.basename(destino) + ".", suffix=".tmp")
+    try:
+        if os.path.exists(destino):
+            modo = stat.S_IMODE(os.stat(destino).st_mode)
+        else:
+            mascara = os.umask(0)
+            os.umask(mascara)
+            modo = 0o666 & ~mascara
+        os.chmod(caminho, modo)
+    except OSError:
+        pass  # permissão é acessório: o conteúdo ainda precisa ser gravado
+    return descritor, caminho
+
+
+def _criar_pasta_rotacao(raiz):
+    """Cria e devolve a pasta 'backup_AAAAMMDD-HHMMSS' desta exportação, com sufixo -1,
+    -2... se o nome já existe: duas exportações no mesmo segundo não dividem a pasta."""
+    base = os.path.join(raiz, "backup_" + time.strftime('%Y%m%d-%H%M%S'))
+    pasta, n = base, 0
+    while True:
         try:
-            full_output_path = os.path.join(export_folder, relative_path)
+            os.makedirs(pasta)
+            return pasta
+        except FileExistsError:
+            n += 1
+            pasta = f"{base}-{n}"
 
-            # --- INÍCIO DA LÓGICA DE BACKUP ---
-            if os.path.exists(full_output_path):
-                backup_path = full_output_path + ".bak"
-                # Remove um backup antigo, se existir, para evitar erros no rename
-                if os.path.exists(backup_path):
-                    os.remove(backup_path)
-                os.rename(full_output_path, backup_path)
-            # --- FIM DA LÓGICA DE BACKUP ---
 
+def _gravar_arquivos(export_folder, arquivos, resultado=None):
+    """Grava {origem: [blocos]} na pasta de saída, um arquivo por vez, e devolve o
+    `resultado` (ResultadoExportacao) com erros e contadores. Um arquivo que falha não
+    impede a gravação dos demais.
+
+    Segurança da gravação (parecer A3):
+    - o conteúdo novo é gravado primeiro num '.tmp' ao lado e só então troca de lugar com
+      os.replace: uma falha no meio não deixa o .dat pela metade;
+    - o arquivo anterior vira '<arquivo>.bak', como sempre;
+    - se já existe um '.bak' (de uma exportação anterior), ele NÃO é apagado: vai para
+      'backup_AAAAMMDD-HHMMSS/<origem>.bak' na pasta de saída (uma pasta nova por
+      exportação). Antes a segunda exportação
+      apagava o .bak e, com a pasta de saída igual à da base, o original se perdia.
+    """
+    if resultado is None:
+        resultado = ResultadoExportacao()
+    # _caminho_de_saida devolve caminhos reais: a raiz tem que ser a real também, senão,
+    # com a pasta de destino num symlink, o relpath escapa da pasta de rotação.
+    raiz = os.path.realpath(export_folder)
+    pasta_rotacao = None  # criada só quando há um .bak para guardar
+    for relative_path, file_content_list in arquivos.items():
+        full_output_path = _caminho_de_saida(export_folder, relative_path)
+        if full_output_path is None:
+            resultado.erros.append(
+                f"Origem '{relative_path}' aponta para fora da pasta de destino; arquivo não gravado")
+            continue
+        caminho_tmp = None
+        try:
             os.makedirs(os.path.dirname(full_output_path), exist_ok=True)
             conteudo, n_subst = _sanitizar_para_latin1("\n\n".join(file_content_list) + "\n")
-            total_substituicoes += n_subst
-            with open(full_output_path, 'w', encoding=ENCODING_EXPORTACAO_SAGE) as f:
+            descritor, caminho_tmp = _criar_temporario(full_output_path)
+            with open(descritor, 'w', encoding=ENCODING_EXPORTACAO_SAGE) as f:
                 f.write(conteudo)
-        except IOError as e:
-            erros.append(f"Falha ao escrever {relative_path}: {e}")
-    return erros, total_substituicoes
+
+            if os.path.exists(full_output_path):
+                backup_path = full_output_path + ".bak"
+                if os.path.exists(backup_path):
+                    if pasta_rotacao is None:
+                        pasta_rotacao = _criar_pasta_rotacao(raiz)
+                    destino_rotacao = os.path.join(pasta_rotacao, os.path.relpath(backup_path, raiz))
+                    os.makedirs(os.path.dirname(destino_rotacao), exist_ok=True)
+                    os.replace(backup_path, destino_rotacao)
+                    resultado.backups_rotacionados += 1
+                os.replace(full_output_path, backup_path)
+            os.replace(caminho_tmp, full_output_path)
+            resultado.substituicoes += n_subst
+        except OSError as e:
+            resultado.erros.append(f"Falha ao escrever {relative_path}: {e}")
+            try:
+                if caminho_tmp and os.path.exists(caminho_tmp):
+                    os.remove(caminho_tmp)
+            except OSError:
+                pass
+    return resultado
 
 
 def _exportar_folhas(folhas, export_folder, contexto=None):
-    """Exporta as abas `folhas` e devolve (lista_de_erros, n_substituicoes, n_sem_origem).
+    """Exporta as abas `folhas` e devolve um ResultadoExportacao.
 
     Cada arquivo é gravado UMA vez, com as linhas de todas as abas que apontam pra ele.
     `contexto` (padrão: as próprias folhas) é o conjunto de abas consultado pra montar
@@ -1346,20 +1486,19 @@ def _exportar_folhas(folhas, export_folder, contexto=None):
     nomes_contexto = {s.getName() for s in contexto}
     todas = list(contexto) + [s for s in folhas if s.getName() not in nomes_contexto]
 
-    erros = []
+    resultado = ResultadoExportacao()
     por_aba = []  # (ordem, nome_da_aba, {origem: blocos})
-    sem_origem = 0
     selecionadas = {s.getName() for s in folhas}
     for ordem, sheet in enumerate(todas):
-        erro, arquivos, n_sem = _coletar_folha(sheet)
-        if sheet.getName() in selecionadas:
-            sem_origem += n_sem
-            if erro:
-                erros.append(erro)
+        # Os avisos contam só as abas exportadas; as de contexto entram descartando os seus.
+        alvo = resultado if sheet.getName() in selecionadas else ResultadoExportacao()
+        erro, arquivos = _coletar_folha(sheet, alvo)
+        if erro and sheet.getName() in selecionadas:
+            resultado.erros.append(erro)
         por_aba.append((ordem, sheet.getName(), arquivos))
 
     origens = []
-    for ordem, nome, arquivos in por_aba:
+    for _ordem, nome, arquivos in por_aba:
         if nome in selecionadas:
             origens.extend(o for o in arquivos if o not in origens)
 
@@ -1370,109 +1509,70 @@ def _exportar_folhas(folhas, export_folder, contexto=None):
                   for ordem, nome, arquivos in por_aba if origem in arquivos]
         a_gravar[origem] = [b for _, _, blocos in sorted(partes, key=lambda t: t[:2]) for b in blocos]
 
-    erros_gravacao, substituicoes = _gravar_arquivos(export_folder, a_gravar)
-    erros.extend(erros_gravacao)
-    return erros, substituicoes, sem_origem
-
-
-def _exportar_folha(sheet, export_folder):
-    """Exporta uma única aba (compatibilidade: a exportação usa _exportar_folhas).
-    Retorna (erro_ou_None, n_substituicoes, n_linhas_sem_origem)."""
-    erros, substituicoes, sem_origem = _exportar_folhas([sheet], export_folder)
-    return (erros[0] if erros else None), substituicoes, sem_origem
+    return _gravar_arquivos(export_folder, a_gravar, resultado)
 
 # ===============================================================
 # ================= FUNÇÃO DE CORES DO TEMA =====================
 # ===============================================================
 
-# --- CONFIGURAÇÃO DA ABA DE CORES ---
-# Verifique o nome da aba onde a tabela de cores se encontra.
-# Se for "TEMA ESCURO" use-o, caso contrário ajuste.
-NOME_ABA_TEMA_CORES = "Cores" 
-# Colunas:
+# --- CONFIGURAÇÃO DA ABA DE CORES (NOME_ABA_CORES) ---
+# Colunas com os valores decimais de R, G e B e a coluna da amostra:
 COL_R_DEC = 5  # Coluna F (índice 5)
 COL_G_DEC = 6  # Coluna G (índice 6)
 COL_B_DEC = 7  # Coluna H (índice 7)
 COL_COR_AMOSTRA = 11 # Coluna L (índice 11)
 
 
-def rgb_to_bgr_decimal(r, g, b):
+def rgb_para_decimal(r, g, b):
     """
-    Converte os valores RGB (Red, Green, Blue) de 0-255 para
-    o formato BGR Decimal (Blue-Green-Red), que é o padrão
-    de cor numérica para CellBackColor no LibreOffice.
-    Fórmula: (B * 256^2) + (G * 256^1) + (R * 256^0)
+    Converte R, G e B (0-255) para a cor numérica do LibreOffice usada em
+    CellBackColor: R * 65536 + G * 256 + B (inteiro 0xRRGGBB).
+    Componente fora de 0-255 conta como 0; valor que não é número (célula vazia ou
+    texto) devolve -1, que no LibreOffice significa "sem preenchimento".
     """
     try:
-        # Garante que os valores são inteiros e no intervalo 0-255.
-        r = int(r) if 0 <= r <= 255 else 0
-        g = int(g) if 0 <= g <= 255 else 0
-        b = int(b) if 0 <= b <= 255 else 0
-        
-        # Se os três valores forem zero (preto), retorna a cor
-        if r == 0 and g == 0 and b == 0:
-             return 0 # Preto é o valor 0
-        
-        # Se houver algum valor diferente de zero, calcula o BGR.
-        # B é o mais significativo (<< 16), G é o intermediário (<< 8), R é o menos significativo.
-        bgr_decimal = (r * 65536) + (g * 256) + b
-        return bgr_decimal
-    except:
-        # Retorna -1 para sinalizar que a célula deve ficar sem cor
+        r, g, b = (int(v) if 0 <= v <= 255 else 0 for v in (r, g, b))
+    except (TypeError, ValueError):
         return -1
+    return (r * 65536) + (g * 256) + b
 
 
 def atualizar_amostras_cores(*args):
     """
-    Lê os valores RGB Decimais (Colunas H, I, J) da aba do tema
+    Lê os valores decimais de R, G e B (colunas F, G e H) da aba de cores
     e aplica a cor de fundo (CellBackColor) na coluna de amostra (L).
     """
     try:
         doc = XSCRIPTCONTEXT.getDocument() # type: ignore
-        sheets = doc.getSheets()
-
-        if not sheets.hasByName(NOME_ABA_TEMA_CORES):
-            print(f"ERRO: A aba de tema '{NOME_ABA_TEMA_CORES}' não foi encontrada.")
+        if not _aba_existe_ci(doc, NOME_ABA_CORES):
+            print(f"ERRO: A aba de cores '{NOME_ABA_CORES}' não foi encontrada.")
             return
 
-        sheet = _get_sheet(doc, NOME_ABA_TEMA_CORES)
-        
+        sheet = _get_sheet(doc, NOME_ABA_CORES)
+
         # 1. Determina a última linha preenchida para otimizar a leitura
         cursor = sheet.createCursor()
         cursor.gotoEndOfUsedArea(False)
         last_row = cursor.getRangeAddress().EndRow
-        
-        # 2. Leitura otimizada de um bloco de dados (Colunas R DEC a B DEC)
-        # Lemos de R DEC (H) até B DEC (J) da linha 1 até a última.
-        # Os índices iniciais são: COL_R_DEC (7) e LINHA 1.
+
+        # 2. Leitura em bloco das colunas R, G e B (F a H), da linha 1 (abaixo do
+        # cabeçalho) até a última.
         data_range = sheet.getCellRangeByPosition(COL_R_DEC, 1, COL_B_DEC, last_row)
         data = data_range.getDataArray()
-        
+
         # 3. Itera sobre os dados lidos
         for row_idx, row_data in enumerate(data):
             # Índices relativos ao bloco de dados lido: 0=R, 1=G, 2=B
-            r_dec = row_data[0]
-            g_dec = row_data[1]
-            b_dec = row_data[2]
-            
-            # Converte para BGR Decimal
-            bgr_cor = rgb_to_bgr_decimal(r_dec, g_dec, b_dec)
-            
+            cor = rgb_para_decimal(row_data[0], row_data[1], row_data[2])
+
             # A linha de destino é o índice da linha atual (row_idx) + 1 (cabeçalho)
-            target_row = row_idx + 1 
-            
-            amostra_cell = sheet.getCellByPosition(COL_COR_AMOSTRA, target_row)
-            
-            if bgr_cor == -1:
-                # Se a conversão falhar ou os valores não existirem, remove a cor
-                amostra_cell.CellBackColor = -1 # O valor -1 no LibreOffice remove o preenchimento
-            else:
-                # Aplica a cor
-                amostra_cell.CellBackColor = bgr_cor
-                
+            amostra_cell = sheet.getCellByPosition(COL_COR_AMOSTRA, row_idx + 1)
+            # -1 remove o preenchimento no LibreOffice
+            amostra_cell.CellBackColor = cor
+
         print("Amostras de cores do tema atualizadas com sucesso!")
 
-    except Exception as e:
+    except Exception as e:  # noqa: BLE001 -- macro chamada pelo usuário: reporta e não derruba
         print(f"ERRO ao aplicar as cores do tema: {e}")
 
 # ===============================================================

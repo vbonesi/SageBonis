@@ -1,0 +1,9 @@
+# Mantém as actions da CI atualizadas (abre PR quando sai versão nova de
+# actions/checkout, actions/setup-python...). Nada mais neste repositório tem dependência
+# versionada.
+version: 2
+updates:
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "monthly"

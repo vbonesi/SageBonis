@@ -33,7 +33,7 @@ import sys
 import tempfile
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from gramatica_sage import ler_latin1, registros_do_carregador  # noqa: E402
+from gramatica_sage import ler_bytes, ler_latin1, registros_do_carregador  # noqa: E402
 
 RAIZ_PROJETO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -101,8 +101,8 @@ def round_trip(mod, origem, destino):
     """importação (_ler_base) -> planilha (_montar_matriz_aba) -> exportação (_exportar_folhas)."""
     dados = mod._ler_base(origem)
     folhas = [FolhaFalsa(ent, mod._montar_matriz_aba(pontos, [])[1]) for ent, pontos in dados.items()]
-    erros, substituicoes, sem_origem = mod._exportar_folhas(folhas, destino)
-    return dados, erros
+    resultado = mod._exportar_folhas(folhas, destino)
+    return dados, resultado.erros
 
 
 def escrever(pasta, rel, texto, binario=None):
@@ -173,8 +173,8 @@ def main():
         check("(3) rodapé sem ';' é preservado (como comentário)",
               "Arquivo gerado automaticamente por gerador-exemplo" in texto_a)
         check("(3) e vira comentário (o carregador não o lê como registro/atributo)",
-              all(l.startswith(";") for l in texto_a.splitlines()
-                  if "Arquivo gerado automaticamente" in l))
+              all(linha.startswith(";") for linha in texto_a.splitlines()
+                  if "Arquivo gerado automaticamente" in linha))
         check("(3) o contador avisa o usuário", mod.ACUMULADO_IMPORTACAO["preservadas"] >= 2)
         texto_ocr = ler_latin1(os.path.join(destino, "ocr.dat"))
         check("(3) linha fora do formato FORA de bloco também é preservada, como comentário",
@@ -228,8 +228,43 @@ def main():
               ("CNF", (("ID", "C2"), ("LSC", "L1"))) in regs_lsc)
 
         # ===== encoding ================================================================
-        bruto = open(os.path.join(destino, "tac.dat"), "rb").read()
+        bruto = ler_bytes(os.path.join(destino, "tac.dat"))
         check("arquivo em UTF-8 sai em Latin-1 (acento = 1 byte)", b"Liga\xe7\xe3o" in bruto)
+
+        # ===== M1: falha de leitura vai para o status ===================================
+        base_m1 = os.path.join(base, "m1")
+        escrever(base_m1, "pds.dat", "#include A/pds.dat\n")
+        escrever(base_m1, "A/pds.dat", "PDS\n\tID = P1\n")
+        alvo_m1 = os.path.join(base_m1, "A", "pds.dat")
+        import builtins
+
+        def open_falha(caminho, *a, **k):
+            if os.path.abspath(caminho) == os.path.abspath(alvo_m1):
+                raise PermissionError(13, "Permission denied", caminho)
+            return builtins.open(caminho, *a, **k)
+
+        mod.open = open_falha
+        try:
+            mod._ler_base(base_m1)
+        finally:
+            del mod.open
+        falhas_m1 = mod.ACUMULADO_IMPORTACAO["falhas_leitura"]
+        check("M1: arquivo que não pôde ser lido é registrado",
+              len(falhas_m1) == 1 and "pds.dat" in falhas_m1[0])
+        status_m1 = mod._status_final_importacao("total")
+        check("M1: e o status sai como ERRO, nunca 'concluída com sucesso'",
+              status_m1.startswith("ERRO") and "sucesso" not in status_m1)
+        mod._ler_base(base_m1)
+        check("M1: a importação seguinte zera a lista", not mod.ACUMULADO_IMPORTACAO["falhas_leitura"])
+
+        # ===== B6: arquivos lidos em UTF-8 são contados =================================
+        base_b6 = os.path.join(base, "b6")
+        escrever(base_b6, "tac.dat", None, binario="TAC\n\tID = T1\n\tNOME = Ligação\n".encode("utf-8"))
+        escrever(base_b6, "pds.dat", "PDS\n\tID = P1\n")  # ASCII puro: não conta
+        mod._ler_base(base_b6)
+        check("B6: só o arquivo UTF-8 com acento é contado",
+              mod.ACUMULADO_IMPORTACAO["arquivos_utf8"] == 1)
+        check("B6: e o status avisa", "UTF-8" in mod._sufixo_importacao())
 
         # ===== (8) ordem de colunas determinística =====================================
         cab1 = mod._montar_matriz_aba(dados["pds"], [])[0]
@@ -272,7 +307,7 @@ def main():
             for f in fs:
                 rel = os.path.relpath(os.path.join(a, f), destino)
                 p2 = os.path.join(destino2, rel)
-                if not os.path.exists(p2) or open(os.path.join(a, f), "rb").read() != open(p2, "rb").read():
+                if not os.path.exists(p2) or ler_bytes(os.path.join(a, f)) != ler_bytes(p2):
                     mudou.append(rel)
         check("o round-trip é estável: exportar a saída de novo não muda nenhum byte", not mudou)
         if mudou:

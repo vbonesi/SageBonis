@@ -1,0 +1,43 @@
+# Changelog
+
+Mudanças relevantes do SageBonis. Versões publicadas têm *release* no GitHub com o
+`SageBonis.ods` (macro embutida) anexado.
+
+## Não lançado
+
+Correções do parecer técnico de 21/12/2026.
+
+- **Exportação:** quebra de linha dentro de um valor, cabeçalho ou caminho de `#include` vira espaço e é
+  contada no status. Num bloco comentado (`c`), a continuação saía sem `;` e virava atributo do registro
+  ativo anterior. Comentário `n` de várias linhas sai com `;` em cada linha.
+- **Exportação:** Origem que sai da pasta de destino (`../`, caminho absoluto, letra de unidade) é
+  recusada com erro no status.
+- **Exportação:** o `.bak` anterior não é mais apagado: vai para `backup_AAAAMMDD-HHMMSS/` na pasta de
+  destino. O arquivo novo é gravado num `.tmp` e trocado com `os.replace`.
+- **Exportação:** código desconhecido na coluna "Gera" é contado no status.
+- **Importação:** arquivo que não pôde ser lido aparece como ERRO no status (antes só no console, e a
+  importação terminava "com sucesso"). Arquivos lidos em UTF-8 com acento são contados.
+- **Manutenção:** preâmbulo comum dos quatro pontos de entrada, código morto removido, `.gitignore`
+  corrigido, lint (`ruff`) e permissões mínimas na CI, Dependabot para as actions, versão única
+  (`__version__`) conferida por teste, este CHANGELOG.
+
+## 1.0.1 — 15/12/2026
+
+- Importação mais rápida em bases grandes: as linhas alternadas são pintadas em lote (teste de volume de
+  7,2 s para 1,9 s).
+
+## 1.0.0 — 01/12/2026
+
+- Primeira versão estável: round-trip de importação e exportação sem perda de dados, conferido contra o
+  carregador do SAGE. Teste de volume com 50 mil blocos.
+
+## 0.9.3
+
+- Reincorporada a sanitização para ISO-8859-1 na exportação, evitando erros quando há caracteres Unicode
+  (aspas curvas, travessões, etc.) que não existem no encoding esperado pelo SAGE.
+
+## 0.9.2
+
+- A macro pode vir embutida no próprio `SageBonis.ods` (executada com `location=document`), dispensando
+  a instalação manual. Compatível com LibreOffice Flatpak. Busca de abas tolerante a maiúsculas e
+  minúsculas e tratamento de erros mais seguro. Menu e barra de ferramentas `SageBonis` dentro do ODS.

@@ -1,0 +1,10 @@
+# Lint da CI (job rápido). Só regras que pegam defeito, não estilo: nomes indefinidos e
+# importações sem uso (F), erros de sintaxe e de comando (E4, E7, E9), armadilhas comuns
+# (B) e except que engole qualquer erro (BLE). Um "except Exception" justificado leva
+# "# noqa: BLE001" com o motivo na mesma linha.
+target-version = "py38"
+# Injetado pelo LibreOffice ao rodar a macro.
+builtins = ["XSCRIPTCONTEXT"]
+
+[lint]
+select = ["F", "E4", "E7", "E9", "B", "BLE"]

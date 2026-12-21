@@ -41,3 +41,8 @@ def registros_do_carregador(texto):
 def ler_latin1(caminho):
     with open(caminho, "rb") as f:
         return f.read().decode("latin-1")
+
+
+def ler_bytes(caminho):
+    with open(caminho, "rb") as f:
+        return f.read()

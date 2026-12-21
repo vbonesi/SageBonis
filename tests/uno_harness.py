@@ -78,7 +78,7 @@ class TesteUno:
         try:
             if self.doc is not None:
                 self.doc.close(False)
-        except Exception:
+        except Exception:  # noqa: BLE001 -- encerrar o soffice é melhor esforço
             pass
         if self.processo is not None:
             self.processo.terminate()
@@ -106,7 +106,7 @@ class TesteUno:
                 self.desktop = self.ctx.ServiceManager.createInstanceWithContext(
                     "com.sun.star.frame.Desktop", self.ctx)
                 return
-            except Exception as e:
+            except Exception as e:  # noqa: BLE001 -- o soffice ainda sobe; tenta de novo até o prazo
                 ultimo_erro = e
                 time.sleep(0.5)
         raise RuntimeError(
@@ -123,8 +123,18 @@ class TesteUno:
 
     def chamar_macro(self, nome_funcao, *args):
         provider = self.doc.getScriptProvider()
-        script = provider.getScript(
-            "vnd.sun.star.script:ImportadorSAGE.py$%s?language=Python&location=document" % nome_funcao)
+        try:
+            script = provider.getScript(
+                "vnd.sun.star.script:ImportadorSAGE.py$%s?language=Python&location=document" % nome_funcao)
+        except Exception as e:  # noqa: BLE001 -- traduz o erro do framework de scripts
+            # Sem o provider de script Python o LibreOffice devolve um erro genérico do
+            # framework de scripts, que não diz o que falta (parecer B2).
+            raise RuntimeError(
+                "O LibreOffice não conseguiu carregar a macro Python '%s' do documento (%s: %s). "
+                "Provável causa: falta o provider de script Python do LibreOffice "
+                "(no Debian/Ubuntu, o pacote libreoffice-script-provider-python; a CI o instala). "
+                "Para rodar só os testes sem LibreOffice: python tests/run_all.py --sem-uno"
+                % (nome_funcao, type(e).__name__, e)) from e
         return script.invoke(args, (), ())
 
     def sheet_existe(self, nome):

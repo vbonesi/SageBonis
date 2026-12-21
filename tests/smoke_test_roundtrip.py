@@ -101,8 +101,8 @@ def round_trip(mod, origem, destino):
     """importação (_ler_base) -> planilha (_montar_matriz_aba) -> exportação (_exportar_folhas)."""
     dados = mod._ler_base(origem)
     folhas = [FolhaFalsa(ent, mod._montar_matriz_aba(pontos, [])[1]) for ent, pontos in dados.items()]
-    erros, substituicoes, sem_origem = mod._exportar_folhas(folhas, destino)
-    return dados, erros
+    resultado = mod._exportar_folhas(folhas, destino)
+    return dados, resultado.erros
 
 
 def escrever(pasta, rel, texto, binario=None):

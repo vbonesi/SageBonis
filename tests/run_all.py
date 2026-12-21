@@ -16,6 +16,7 @@ RAIZ = os.path.dirname(os.path.abspath(__file__))
 SMOKE_TESTS = [
     "smoke_test_parser.py",
     "smoke_test_roundtrip.py",
+    "smoke_test_exportacao.py",
 ]
 TESTES_UNO = [
     "teste_uno_roundtrip.py",

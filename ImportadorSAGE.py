@@ -1136,18 +1136,19 @@ def exportar_dats(*args):
     geral_sheet.getCellByPosition(*CELULA_STATUS_EXPORTACAO).setString("Processando exportação total...")
     abas_a_exportar = _abas_de_entidade(doc)
     try:
-        erros, total_substituicoes, total_sem_origem = _exportar_folhas(abas_a_exportar, export_folder)
+        resultado = _exportar_folhas(abas_a_exportar, export_folder)
     except Exception as e:
         _reportar_falha_inesperada(
             geral_sheet, CELULA_STATUS_EXPORTACAO, "exportação", e,
             "Parte dos .dat pode já ter sido gravada; a versão anterior de cada um está no .bak ao lado.")
         return
 
-    if erros:
-        geral_sheet.getCellByPosition(*CELULA_STATUS_EXPORTACAO).setString(f"ERRO: {'; '.join(erros)}")
+    if resultado.erros:
+        geral_sheet.getCellByPosition(*CELULA_STATUS_EXPORTACAO).setString(
+            f"ERRO: {'; '.join(resultado.erros)}{resultado.avisos()}")
     else:
-        aviso = _avisos_exportacao(total_substituicoes, total_sem_origem)
-        geral_sheet.getCellByPosition(*CELULA_STATUS_EXPORTACAO).setString(f"Exportação total concluída com sucesso!{aviso}")
+        geral_sheet.getCellByPosition(*CELULA_STATUS_EXPORTACAO).setString(
+            f"Exportação total concluída com sucesso!{resultado.avisos()}")
 
 
 def exportar_parcial(*args):
@@ -1193,32 +1194,69 @@ def exportar_parcial(*args):
     try:
         # As outras abas entram só como contexto: um .dat que várias abas alimentam sai
         # inteiro, não só com as linhas da aba exportada (ver _exportar_folhas).
-        erros, total_substituicoes, total_sem_origem = _exportar_folhas(
-            abas_a_exportar, export_folder, contexto=_abas_de_entidade(doc))
+        resultado = _exportar_folhas(abas_a_exportar, export_folder, contexto=_abas_de_entidade(doc))
     except Exception as e:
         _reportar_falha_inesperada(
             geral_sheet, CELULA_STATUS_EXPORTACAO, "exportação", e,
             "Parte dos .dat pode já ter sido gravada; a versão anterior de cada um está no .bak ao lado.")
         return
 
-    if erros:
-        geral_sheet.getCellByPosition(*CELULA_STATUS_EXPORTACAO).setString(f"ERRO: {'; '.join(erros)}")
+    if resultado.erros:
+        geral_sheet.getCellByPosition(*CELULA_STATUS_EXPORTACAO).setString(
+            f"ERRO: {'; '.join(resultado.erros)}{resultado.avisos()}")
     else:
-        aviso = _avisos_exportacao(total_substituicoes, total_sem_origem)
-        geral_sheet.getCellByPosition(*CELULA_STATUS_EXPORTACAO).setString(f"Exportação parcial concluída com sucesso!{aviso}")
+        geral_sheet.getCellByPosition(*CELULA_STATUS_EXPORTACAO).setString(
+            f"Exportação parcial concluída com sucesso!{resultado.avisos()}")
 
 
-def _avisos_exportacao(total_substituicoes, total_sem_origem):
-    """Sufixo de aviso do status da exportação -- string vazia quando não há o que avisar.
+class ResultadoExportacao:
+    """O que uma exportação produziu e o que ela teve que tratar -- é o que vai para o
+    status. Antes eram tuplas posicionais que cresciam a cada aviso novo."""
 
-    Agrega o que a exportação silenciava: linhas ignoradas por não terem "Origem"
-    (auditoria #8) e caracteres sem equivalente em Latin-1 trocados por '?'."""
-    partes = []
-    if total_sem_origem:
-        partes.append(f"{total_sem_origem} linha(s) sem Origem ignorada(s)")
-    if total_substituicoes:
-        partes.append(f"{total_substituicoes} caractere(s) sem equivalente em Latin-1 substituído(s) por '?'")
-    return f" ({'; '.join(partes)})" if partes else ""
+    def __init__(self):
+        self.erros = []
+        self.substituicoes = 0           # caracteres sem equivalente em latin-1 -> '?'
+        self.sem_origem = 0              # linhas sem Origem (não há para onde gravar)
+        self.quebras_de_linha = 0        # valores com quebra de linha trocada por espaço
+        self.codigos_desconhecidos = 0   # linhas com código fora de x c n i u q na Gera
+        self.backups_rotacionados = 0    # .bak anteriores guardados em backup_AAAAMMDD-HHMMSS/
+
+    def avisos(self):
+        """Sufixo de aviso do status da exportação -- string vazia quando não há o que avisar.
+
+        Agrega o que a exportação silenciava: linhas ignoradas por não terem "Origem"
+        (auditoria #8), caracteres sem equivalente em Latin-1 trocados por '?', quebras de
+        linha dentro de um valor e códigos desconhecidos na coluna Gera."""
+        partes = []
+        if self.sem_origem:
+            partes.append(f"{self.sem_origem} linha(s) sem Origem ignorada(s)")
+        if self.codigos_desconhecidos:
+            partes.append(f"{self.codigos_desconhecidos} linha(s) com código desconhecido na coluna "
+                          f"Gera ignorada(s) (válidos: x c n i u q)")
+        if self.quebras_de_linha:
+            partes.append(f"{self.quebras_de_linha} valor(es) com quebra de linha: a quebra virou espaço")
+        if self.substituicoes:
+            partes.append(f"{self.substituicoes} caractere(s) sem equivalente em Latin-1 substituído(s) por '?'")
+        if self.backups_rotacionados:
+            partes.append(f"{self.backups_rotacionados} .bak anterior(es) guardado(s) na pasta backup_ da "
+                          f"exportação")
+        return f" ({'; '.join(partes)})" if partes else ""
+
+
+CODIGOS_GERA_VALIDOS = {CODIGO_BLOCO_ATIVO, CODIGO_BLOCO_COMENTADO, CODIGO_COMENTARIO_SIMPLES,
+                        CODIGO_INCLUDE, CODIGO_INCLUDE_COMENTADO, CODIGO_IGNORAR_LINHA}
+
+_RE_QUEBRA_DE_LINHA = re.compile(r'\r\n|\r|\n')
+
+
+def _uma_linha(texto):
+    """(texto_sem_quebra, teve_quebra). Um valor de atributo, cabeçalho ou caminho de
+    #include ocupa UMA linha no .dat. Uma quebra dentro dele (Alt+Enter ou texto colado
+    na célula) partia o valor: num bloco comentado a continuação saía SEM ';' e virava
+    atributo do registro ativo anterior do arquivo -- corrupção silenciosa de outro ponto
+    (parecer de 21/12/2026, A1). A quebra vira espaço e a exportação avisa no status."""
+    novo = _RE_QUEBRA_DE_LINHA.sub(' ', texto)
+    return novo, novo != texto
 
 
 def _abas_de_entidade(doc):
@@ -1226,22 +1264,28 @@ def _abas_de_entidade(doc):
     return [s for s in doc.getSheets() if s.getName().lower() not in _abas_nao_entidade()]
 
 
-def _coletar_folha(sheet):
-    """Lê uma aba e devolve (erro_ou_None, {origem: [blocos de texto]}, n_linhas_sem_origem).
+def _coletar_folha(sheet, resultado=None):
+    """Lê uma aba e devolve (erro_ou_None, {origem: [blocos de texto]}).
 
     Só lê: quem grava é _gravar_arquivos. A separação existe porque UM .dat pode ser
     alimentado por mais de uma aba (um 'pdf_1.dat' tem PDF e, se começa por um #include,
     uma linha na aba 'pdf_1' -- a aba do nome do arquivo --, além dos blocos na 'pdf').
     Gravar aba por aba fazia a segunda sobrescrever a primeira, e a primeira ia parar no
     .bak: parte do conteúdo sumia do .dat (medido em bases reais).
+
+    Os contadores de aviso (sem Origem, quebra de linha, código desconhecido) vão para
+    `resultado`, quando informado.
     """
+    if resultado is None:
+        resultado = ResultadoExportacao()
     sheet_name = sheet.getName()
     cursor = sheet.createCursor()
     cursor.gotoEndOfUsedArea(False)
     data_range = cursor.getRangeAddress()
     data_array = sheet.getCellRangeByPosition(0, 0, data_range.EndColumn, data_range.EndRow).getDataArray()
 
-    if not data_array or len(data_array) < 2: return None, {}, 0
+    if not data_array or len(data_array) < 2:
+        return None, {}
 
     headers = data_array[0]
     try:
@@ -1249,39 +1293,58 @@ def _coletar_folha(sheet):
         gera_col_idx = headers.index(CABEÇALHO_COLUNA_CONTROLE)
         dados_col_idx = headers.index(CABEÇALHO_COLUNA_DADOS)
     except ValueError:
-        return f"Aba '{sheet_name}' não possui as colunas 'Origem', 'Gera' ou 'Dados'.", {}, 0
+        return (f"Aba '{sheet_name}' não possui as colunas '{CABEÇALHO_COLUNA_ORIGEM}', "
+                f"'{CABEÇALHO_COLUNA_CONTROLE}' ou '{CABEÇALHO_COLUNA_DADOS}'."), {}
+
+    colunas_fixas = (CABEÇALHO_COLUNA_ORIGEM, CABEÇALHO_COLUNA_CONTROLE, CABEÇALHO_COLUNA_DADOS)
+    colunas_atributo = []
+    for col_idx, header in enumerate(headers):
+        if header in colunas_fixas:
+            continue
+        nome, quebrou = _uma_linha(str(header))
+        if quebrou:
+            resultado.quebras_de_linha += 1
+        colunas_atributo.append((col_idx, nome))
 
     dados_agrupados_por_arquivo = {}
-    linhas_sem_origem = 0
 
     for row_data in data_array[1:]:
-        if len(row_data) <= max(origem_col_idx, gera_col_idx, dados_col_idx): continue
+        if len(row_data) <= max(origem_col_idx, gera_col_idx, dados_col_idx):
+            continue
         origem_path = str(row_data[origem_col_idx])
-        control_code = str(row_data[gera_col_idx]).lower()
-        if not control_code or control_code == CODIGO_IGNORAR_LINHA: continue
+        control_code = str(row_data[gera_col_idx]).strip().lower()
+        if not control_code or control_code == CODIGO_IGNORAR_LINHA:
+            continue
+        if control_code not in CODIGOS_GERA_VALIDOS:
+            # 'X1', 'y'... a linha sumia da exportação sem contagem nenhuma (parecer B5).
+            resultado.codigos_desconhecidos += 1
+            continue
         if not origem_path:
             # Sem "Origem" não há destino: ponto criado à mão na planilha nunca chegava
             # ao .dat e nada avisava (auditoria #8). Continua não exportando -- não dá
             # pra adivinhar o arquivo --, mas agora aparece no status.
-            linhas_sem_origem += 1
+            resultado.sem_origem += 1
             continue
         dados_agrupados_por_arquivo.setdefault(origem_path, [])
         bloco_final = None
         dado_principal = str(row_data[dados_col_idx])
-        if control_code == CODIGO_INCLUDE and dado_principal:
-            bloco_final = f'#include {dado_principal}'
-        elif control_code == CODIGO_INCLUDE_COMENTADO and dado_principal:
-            bloco_final = f';#include {dado_principal}'
+        if control_code in (CODIGO_INCLUDE, CODIGO_INCLUDE_COMENTADO) and dado_principal:
+            caminho, quebrou = _uma_linha(dado_principal)
+            resultado.quebras_de_linha += quebrou
+            prefixo = '#include' if control_code == CODIGO_INCLUDE else ';#include'
+            bloco_final = f"{prefixo} {caminho.rstrip()}"
         elif control_code == CODIGO_COMENTARIO_SIMPLES:
-            bloco_final = f';{dado_principal}'
-        elif control_code in [CODIGO_BLOCO_ATIVO, CODIGO_BLOCO_COMENTADO]:
-            comment_lines = [line for line in dado_principal.splitlines()]
+            # Comentário de várias linhas: cada linha com o seu ';' (antes só a primeira
+            # levava, e as demais entravam no .dat como texto solto).
+            bloco_final = "\n".join(f';{line}' for line in (dado_principal.splitlines() or ['']))
+        elif control_code in (CODIGO_BLOCO_ATIVO, CODIGO_BLOCO_COMENTADO):
+            comment_lines = dado_principal.splitlines()
             attribute_lines = []
-            for col_idx, header in enumerate(headers):
-                if header in [CABEÇALHO_COLUNA_ORIGEM, CABEÇALHO_COLUNA_CONTROLE, CABEÇALHO_COLUNA_DADOS]:
-                    continue
+            for col_idx, header in colunas_atributo:
                 value = str(row_data[col_idx]) if len(row_data) > col_idx else ""
                 if value:
+                    value, quebrou = _uma_linha(value)
+                    resultado.quebras_de_linha += quebrou
                     attribute_lines.append(f"\t{header} = {value}")
 
             if comment_lines or attribute_lines:
@@ -1297,41 +1360,77 @@ def _coletar_folha(sheet):
         if bloco_final is not None:
             dados_agrupados_por_arquivo[origem_path].append(bloco_final)
 
-    return None, dados_agrupados_por_arquivo, linhas_sem_origem
+    return None, dados_agrupados_por_arquivo
 
 
-def _gravar_arquivos(export_folder, arquivos):
-    """Grava {origem: [blocos]} na pasta de saída, um arquivo por vez, com .bak do
-    anterior. Devolve (lista_de_erros, n_substituicoes) -- n_substituicoes é a soma de
-    caracteres sem equivalente em latin-1 trocados por '?' ao longo de todos os arquivos.
-    Um arquivo que falha não impede a gravação dos demais."""
-    total_substituicoes = 0
-    erros = []
+def _caminho_de_saida(export_folder, relative_path):
+    """Caminho absoluto de gravação da Origem `relative_path`, ou None se ela sair da
+    pasta de destino. A coluna Origem é texto livre de uma planilha que circula: um
+    '../fora.dat' ou um caminho absoluto gravava fora da pasta escolhida e podia
+    sobrescrever qualquer arquivo (parecer A2). A importação já se protegia disso nos
+    #include; a exportação passa a recusar do mesmo jeito."""
+    rel = str(relative_path).strip().replace('\\', '/')
+    if not rel or os.path.isabs(rel) or re.match(r'^[A-Za-z]:', rel):
+        return None
+    raiz = os.path.realpath(export_folder)
+    alvo = os.path.realpath(os.path.join(raiz, rel))
+    if alvo == raiz or os.path.commonpath([raiz, alvo]) != raiz:
+        return None
+    return alvo
+
+
+def _gravar_arquivos(export_folder, arquivos, resultado=None):
+    """Grava {origem: [blocos]} na pasta de saída, um arquivo por vez, e devolve o
+    `resultado` (ResultadoExportacao) com erros e contadores. Um arquivo que falha não
+    impede a gravação dos demais.
+
+    Segurança da gravação (parecer A3):
+    - o conteúdo novo é gravado primeiro num '.tmp' ao lado e só então troca de lugar com
+      os.replace: uma falha no meio não deixa o .dat pela metade;
+    - o arquivo anterior vira '<arquivo>.bak', como sempre;
+    - se já existe um '.bak' (de uma exportação anterior), ele NÃO é apagado: vai para
+      'backup_AAAAMMDD-HHMMSS/<origem>.bak' na pasta de saída. Antes a segunda exportação
+      apagava o .bak e, com a pasta de saída igual à da base, o original se perdia.
+    """
+    if resultado is None:
+        resultado = ResultadoExportacao()
+    carimbo = time.strftime('%Y%m%d-%H%M%S')
+    pasta_rotacao = os.path.join(export_folder, f"backup_{carimbo}")
     for relative_path, file_content_list in arquivos.items():
+        full_output_path = _caminho_de_saida(export_folder, relative_path)
+        if full_output_path is None:
+            resultado.erros.append(
+                f"Origem '{relative_path}' aponta para fora da pasta de destino; arquivo não gravado")
+            continue
+        caminho_tmp = full_output_path + ".tmp"
         try:
-            full_output_path = os.path.join(export_folder, relative_path)
-
-            # --- INÍCIO DA LÓGICA DE BACKUP ---
-            if os.path.exists(full_output_path):
-                backup_path = full_output_path + ".bak"
-                # Remove um backup antigo, se existir, para evitar erros no rename
-                if os.path.exists(backup_path):
-                    os.remove(backup_path)
-                os.rename(full_output_path, backup_path)
-            # --- FIM DA LÓGICA DE BACKUP ---
-
             os.makedirs(os.path.dirname(full_output_path), exist_ok=True)
             conteudo, n_subst = _sanitizar_para_latin1("\n\n".join(file_content_list) + "\n")
-            total_substituicoes += n_subst
-            with open(full_output_path, 'w', encoding=ENCODING_EXPORTACAO_SAGE) as f:
+            with open(caminho_tmp, 'w', encoding=ENCODING_EXPORTACAO_SAGE) as f:
                 f.write(conteudo)
-        except IOError as e:
-            erros.append(f"Falha ao escrever {relative_path}: {e}")
-    return erros, total_substituicoes
+
+            if os.path.exists(full_output_path):
+                backup_path = full_output_path + ".bak"
+                if os.path.exists(backup_path):
+                    destino_rotacao = os.path.join(pasta_rotacao, os.path.relpath(backup_path, export_folder))
+                    os.makedirs(os.path.dirname(destino_rotacao), exist_ok=True)
+                    os.replace(backup_path, destino_rotacao)
+                    resultado.backups_rotacionados += 1
+                os.replace(full_output_path, backup_path)
+            os.replace(caminho_tmp, full_output_path)
+            resultado.substituicoes += n_subst
+        except OSError as e:
+            resultado.erros.append(f"Falha ao escrever {relative_path}: {e}")
+            try:
+                if os.path.exists(caminho_tmp):
+                    os.remove(caminho_tmp)
+            except OSError:
+                pass
+    return resultado
 
 
 def _exportar_folhas(folhas, export_folder, contexto=None):
-    """Exporta as abas `folhas` e devolve (lista_de_erros, n_substituicoes, n_sem_origem).
+    """Exporta as abas `folhas` e devolve um ResultadoExportacao.
 
     Cada arquivo é gravado UMA vez, com as linhas de todas as abas que apontam pra ele.
     `contexto` (padrão: as próprias folhas) é o conjunto de abas consultado pra montar
@@ -1346,20 +1445,19 @@ def _exportar_folhas(folhas, export_folder, contexto=None):
     nomes_contexto = {s.getName() for s in contexto}
     todas = list(contexto) + [s for s in folhas if s.getName() not in nomes_contexto]
 
-    erros = []
+    resultado = ResultadoExportacao()
     por_aba = []  # (ordem, nome_da_aba, {origem: blocos})
-    sem_origem = 0
     selecionadas = {s.getName() for s in folhas}
     for ordem, sheet in enumerate(todas):
-        erro, arquivos, n_sem = _coletar_folha(sheet)
-        if sheet.getName() in selecionadas:
-            sem_origem += n_sem
-            if erro:
-                erros.append(erro)
+        # Os avisos contam só as abas exportadas; as de contexto entram descartando os seus.
+        alvo = resultado if sheet.getName() in selecionadas else ResultadoExportacao()
+        erro, arquivos = _coletar_folha(sheet, alvo)
+        if erro and sheet.getName() in selecionadas:
+            resultado.erros.append(erro)
         por_aba.append((ordem, sheet.getName(), arquivos))
 
     origens = []
-    for ordem, nome, arquivos in por_aba:
+    for _ordem, nome, arquivos in por_aba:
         if nome in selecionadas:
             origens.extend(o for o in arquivos if o not in origens)
 
@@ -1370,16 +1468,7 @@ def _exportar_folhas(folhas, export_folder, contexto=None):
                   for ordem, nome, arquivos in por_aba if origem in arquivos]
         a_gravar[origem] = [b for _, _, blocos in sorted(partes, key=lambda t: t[:2]) for b in blocos]
 
-    erros_gravacao, substituicoes = _gravar_arquivos(export_folder, a_gravar)
-    erros.extend(erros_gravacao)
-    return erros, substituicoes, sem_origem
-
-
-def _exportar_folha(sheet, export_folder):
-    """Exporta uma única aba (compatibilidade: a exportação usa _exportar_folhas).
-    Retorna (erro_ou_None, n_substituicoes, n_linhas_sem_origem)."""
-    erros, substituicoes, sem_origem = _exportar_folhas([sheet], export_folder)
-    return (erros[0] if erros else None), substituicoes, sem_origem
+    return _gravar_arquivos(export_folder, a_gravar, resultado)
 
 # ===============================================================
 # ================= FUNÇÃO DE CORES DO TEMA =====================

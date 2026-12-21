@@ -128,7 +128,8 @@ A planilha também contém uma aba auxiliar chamada `opmsk`, que pode ser usada 
 
 ## Precauções e Boas Práticas
 
-- ⚠️ **Backup é Essencial:** A função de exportação **sobrescreve** o arquivo de saída, mas cria um backup (`.bak`) da versão anterior na mesma pasta de destino.
+- ⚠️ **Backup é Essencial:** A função de exportação **sobrescreve** o arquivo de saída, mas guarda a versão anterior como `.bak` ao lado dela. Se já existir um `.bak` de uma exportação anterior, ele não é apagado: vai para a subpasta `backup_AAAAMMDD-HHMMSS/` da pasta de destino, então o original sobrevive a várias exportações seguidas. O arquivo novo é gravado primeiro num `.tmp` e só então troca de lugar com o antigo, para que uma falha no meio não deixe um `.dat` pela metade.
+- **Origem dentro da pasta de destino:** uma Origem que sai da pasta de destino (`../fora.dat`, caminho absoluto) não é gravada e aparece como erro no status.
 - **Caminho Absoluto:** Use o caminho completo (absoluto) para a pasta dos arquivos `.dat` para evitar erros.
 - **Revisão:** Antes de exportar, revise a coluna "Gera" para garantir que apenas os pontos desejados estão marcados com `x` ou `c`.
 

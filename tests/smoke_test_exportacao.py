@@ -9,6 +9,11 @@ de 21/12/2026, cada um reproduzido antes da correção.
   A3. O .bak guardava uma geração só: a segunda exportação apagava o original.
   B5. Código desconhecido na coluna Gera ('X1', 'y') sumia da exportação sem contagem.
 
+E um defeito achado depois, na revisão da documentação (22/12/2026):
+
+  P1. Na exportação parcial pela lista da aba Geral, um nome sem aba correspondente era
+      pulado sem aviso.
+
 A régua é a gramática do carregador (tests/gramatica_sage.py).
 
 Roda com: python tests/smoke_test_exportacao.py
@@ -43,6 +48,33 @@ def carregar():
 
 
 CABECALHO = ["Origem", "Gera", "Comentario/Include", "ID", "NOME", "TIPO"]
+
+
+class _AbasFalsas:
+    """O bastante de doc.getSheets() para _get_sheet: nomes case-sensitive no getByName."""
+
+    def __init__(self, folhas):
+        self.folhas = list(folhas)
+
+    def hasByName(self, nome):
+        return any(f.getName() == nome for f in self.folhas)
+
+    def getByName(self, nome):
+        return next(f for f in self.folhas if f.getName() == nome)
+
+    def getCount(self):
+        return len(self.folhas)
+
+    def getByIndex(self, i):
+        return self.folhas[i]
+
+
+class DocFalso:
+    def __init__(self, *folhas):
+        self.abas = _AbasFalsas(folhas)
+
+    def getSheets(self):
+        return self.abas
 
 
 def aba(nome, *linhas):
@@ -206,6 +238,19 @@ def main():
         check("B5: e aparecem no status", "código desconhecido" in resultado.avisos())
         check("B5: ' X ' (com espaço e maiúscula) continua valendo como 'x'",
               ("PDS", (("ID", "P3"),)) in registros_do_carregador(ler_latin1(os.path.join(destino, "pds.dat"))))
+
+        # ===== P1: entidade da lista da Geral sem aba ================================
+        pds, pdf = aba("PDS"), aba("pdf")
+        doc = DocFalso(aba("Geral"), pds, pdf)
+        abas, sem_aba = mod._abas_da_lista(doc, ["pds", "pdf", "pdx", "cnf"])
+        check("P1: as abas que existem são achadas, sem diferenciar maiúsculas",
+              [a.getName() for a in abas] == ["PDS", "pdf"])
+        check("P1: os nomes sem aba voltam, na ordem da lista", sem_aba == ["pdx", "cnf"])
+        resultado = mod.ResultadoExportacao()
+        resultado.entidades_sem_aba = sem_aba
+        check("P1: e aparecem no status com os nomes",
+              "2 entidade(s) da lista sem aba" in resultado.avisos() and "pdx, cnf" in resultado.avisos())
+        check("P1: sem nome faltando, o status não ganha aviso", mod.ResultadoExportacao().avisos() == "")
     finally:
         shutil.rmtree(base, ignore_errors=True)
 

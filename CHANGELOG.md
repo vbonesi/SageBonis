@@ -22,6 +22,10 @@ Correções do parecer técnico de 21/12/2026.
   corrigido, lint (`ruff`) e permissões mínimas na CI, Dependabot para as actions, versão única
   (`__version__`) conferida por teste, este CHANGELOG.
 - **Planilha:** a célula de contato da aba Geral aponta para as Issues do GitHub.
+- **Exportação parcial:** um nome da lista da aba Geral sem aba correspondente aparece no status (antes era
+  pulado sem aviso); se nenhum tiver aba, nada é exportado e o status diz quais faltam.
+- **Planilha:** os caminhos de exemplo das células A4 e A7 da aba Geral passam a ser genéricos.
+- **Macro:** o cabeçalho deixa de repetir o histórico de versões, que fica só neste arquivo.
 
 ## 1.0.1 — 15/12/2026
 
@@ -40,6 +44,6 @@ Correções do parecer técnico de 21/12/2026.
 
 ## 0.9.2
 
-- A macro pode vir embutida no próprio `SageBonis.ods` (executada com `location=document`), dispensando
+- Por Felipe Santos: a macro pode vir embutida no próprio `SageBonis.ods` (executada com `location=document`), dispensando
   a instalação manual. Compatível com LibreOffice Flatpak. Busca de abas tolerante a maiúsculas e
   minúsculas e tratamento de erros mais seguro. Menu e barra de ferramentas `SageBonis` dentro do ODS.

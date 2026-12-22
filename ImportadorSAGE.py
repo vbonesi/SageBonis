@@ -10,32 +10,11 @@ import traceback
 # ===============================================================
 # ================ MACRO SAGE - VERSÃO 1.0.1 ====================
 # ===============================================================
-# Este script é utilizado como macro no LibreOffice Calc para importar e exportar arquivos .dat
-# do Sistema Aberto de Gerenciamento de Energia (SAGE).
+# Macro do LibreOffice Calc que importa e exporta os arquivos .dat do SAGE (Sistema Aberto
+# de Gerenciamento de Energia). Roda com a planilha SageBonis.ods, que traz uma cópia
+# embutida dela; a ordem das abas, as cores e a prioridade de colunas vêm da aba MaisUsadas.
 #
-# O script lê dinamicamente a ordem das abas, as cores e a prioridade de colunas da aba
-# "MaisUsadas". A antiga validação pela aba "EntidadeAtributoValor" foi removida; a aba
-# continua na planilha como referência e é ignorada na importação e na exportação.
-#
-# Adicionado a aba cores para facilitar a aplicação de temas de cores.
-# Correção de importação de comentarios
-#
-# Alterações da versão 0.9.2 por Felipe Santos:
-# - Compatibilidade com LibreOffice Flatpak usando macro embutida no documento.
-# - Correção do nome da aba Geral e busca de abas tolerante a maiúsculas/minúsculas.
-# - Tratamento mais seguro para erros de configuração.
-# - A planilha SageBonis.ods agora pode carregar este script a partir do próprio documento,
-#   usando URLs de macro com location=document.
-# - Foram adicionados menu e barra de ferramentas SageBonis dentro do arquivo ODS.
-#
-# Alterações da versão 0.9.3:
-# - Reincorporada a sanitização para latin-1 (_sanitizar_para_latin1) na exportação,
-#   evitando UnicodeEncodeError quando há caracteres Unicode (aspas curvas, travessões,
-#   etc.) que não existem no ISO-8859-1 esperado pelo SAGE.
-# - Resultado da reconciliação entre a macro embutida no .ods (0.9.2) e o histórico do repo.
-#
-# Desenvolvido para rodar com a planilha SageBonis.ods
-# Duvidas/Bugs/Sugestões - Victor Bonesi - https://github.com/vbonesi/SageBonis/issues
+# Dúvidas, bugs e sugestões: https://github.com/vbonesi/SageBonis/issues
 # Histórico de versões: CHANGELOG.md.
 
 # Versão da macro. Fonte única: o cabeçalho acima, o README e o CHANGELOG.md são conferidos
@@ -1177,16 +1156,17 @@ def exportar_parcial(*args):
         return
 
     abas_a_exportar = []
+    sem_aba = []
     if active_sheet_name.lower() == NOME_ABA_GERAL.lower():
         nomes_entidades = _ler_entidades_parciais(geral_sheet)
         if not nomes_entidades:
             geral_sheet.getCellByPosition(*CELULA_STATUS_EXPORTACAO).setString("AVISO: Nenhuma entidade listada para exportação parcial.")
             return
-        for nome in nomes_entidades:
-            try:
-                abas_a_exportar.append(_get_sheet(doc, nome))
-            except KeyError:
-                pass
+        abas_a_exportar, sem_aba = _abas_da_lista(doc, nomes_entidades)
+        if not abas_a_exportar:
+            geral_sheet.getCellByPosition(*CELULA_STATUS_EXPORTACAO).setString(
+                f"AVISO: nenhuma entidade da lista tem aba na planilha: {', '.join(sem_aba)}. Nada foi exportado.")
+            return
     else:
         # Garante que a aba ativa não seja uma aba ignorada
         if active_sheet_name.lower() not in _abas_nao_entidade():
@@ -1197,6 +1177,7 @@ def exportar_parcial(*args):
         # As outras abas entram só como contexto: um .dat que várias abas alimentam sai
         # inteiro, não só com as linhas da aba exportada (ver _exportar_folhas).
         resultado = _exportar_folhas(abas_a_exportar, export_folder, contexto=_abas_de_entidade(doc))
+        resultado.entidades_sem_aba = sem_aba
     except Exception as e:  # noqa: BLE001 -- macro: todo erro inesperado vai para o status
         _reportar_falha_inesperada(
             geral_sheet, CELULA_STATUS_EXPORTACAO, "exportação", e,
@@ -1211,6 +1192,19 @@ def exportar_parcial(*args):
             f"Exportação parcial concluída com sucesso!{resultado.avisos()}")
 
 
+def _abas_da_lista(doc, nomes):
+    """(abas, nomes_sem_aba) para a lista de entidades da aba Geral. Um nome sem aba
+    correspondente (erro de digitação, entidade não importada) era pulado sem aviso e a
+    exportação parcial terminava "com sucesso"; agora ele volta para ir ao status."""
+    abas, sem_aba = [], []
+    for nome in nomes:
+        try:
+            abas.append(_get_sheet(doc, nome))
+        except KeyError:
+            sem_aba.append(nome)
+    return abas, sem_aba
+
+
 class ResultadoExportacao:
     """O que uma exportação produziu e o que ela teve que tratar -- é o que vai para o
     status. Antes eram tuplas posicionais que cresciam a cada aviso novo."""
@@ -1222,14 +1216,18 @@ class ResultadoExportacao:
         self.quebras_de_linha = 0        # valores com quebra de linha trocada por espaço
         self.codigos_desconhecidos = 0   # linhas com código fora de x c n i u q na Gera
         self.backups_rotacionados = 0    # .bak anteriores guardados em backup_AAAAMMDD-HHMMSS/
+        self.entidades_sem_aba = []      # nomes da lista da Geral sem aba (exportação parcial)
 
     def avisos(self):
         """Sufixo de aviso do status da exportação -- string vazia quando não há o que avisar.
 
-        Agrega o que a exportação silenciava: linhas ignoradas por não terem "Origem"
-        (auditoria #8), caracteres sem equivalente em Latin-1 trocados por '?', quebras de
-        linha dentro de um valor e códigos desconhecidos na coluna Gera."""
+        Agrega o que a exportação silenciava: entidades da lista sem aba, linhas ignoradas
+        por não terem "Origem" (auditoria #8), caracteres sem equivalente em Latin-1 trocados
+        por '?', quebras de linha dentro de um valor e códigos desconhecidos na coluna Gera."""
         partes = []
+        if self.entidades_sem_aba:
+            partes.append(f"{len(self.entidades_sem_aba)} entidade(s) da lista sem aba na planilha, não "
+                          f"exportada(s): {', '.join(self.entidades_sem_aba)}")
         if self.sem_origem:
             partes.append(f"{self.sem_origem} linha(s) sem Origem ignorada(s)")
         if self.codigos_desconhecidos:

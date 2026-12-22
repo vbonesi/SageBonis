@@ -1,6 +1,6 @@
 # SageBonis — edição em massa da base do SAGE no LibreOffice Calc
 
-**Versão atual:** 1.0.1
+**Versão atual:** 1.0.2
 
 A planilha `SageBonis.ods` importa os arquivos `.dat` de uma base do **SAGE** (Sistema Aberto de Gerenciamento de
 Energia), põe cada entidade numa aba para edição em massa e exporta de volta para `.dat`. Faz só isso, de propósito.

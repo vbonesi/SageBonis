@@ -93,6 +93,8 @@ onde a planilha roda (LF no Linux, CRLF no Windows).
 - Origem fora da pasta de destino (`../`, caminho absoluto, letra de unidade) não é gravada e dá erro no status.
 - O status conta o que ficou de fora ou foi ajustado: linha sem Origem, código desconhecido na Gera, quebra de linha
   dentro de um valor (vira espaço), caracteres trocados por `?` e `.bak` guardados.
+- Na exportação parcial pela lista da Geral, o status diz quais entidades não têm aba; se nenhuma tiver, nada é
+  exportado.
 - Na importação, arquivo que não pôde ser lido aparece como **ERRO** no status, e os lidos em UTF-8 com acento são
   contados, porque voltam em Latin-1.
 

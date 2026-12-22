@@ -40,5 +40,4 @@ garantias do round-trip e testes estão no [README](README.md); não repita aqui
 
 Em 21/12/2026 o histórico público foi reescrito (`git filter-repo`): saíram a variante Completa, nomes de empresa e
 cliente e o telefone de contato de todas as versões, e os `.ods` das releases v1.0.0 e v1.0.1 foram trocados. Hashes
-anteriores a essa data não valem mais. As refs antigas dos PRs #1 a #4 ainda existem no GitHub até o suporte
-removê-las.
+anteriores a essa data não valem mais.

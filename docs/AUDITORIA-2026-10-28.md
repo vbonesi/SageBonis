@@ -1,7 +1,7 @@
 # Auditoria — 28/10/2026
 
-Base: `434f1fc6192275c14c2a63e754b4e27743cd00dd`, igual ao `main` publicado
-na abertura. Escopo: import/export `.dat` e edição em massa da trilha Simples.
+Base: `a023f920cb91caf1d0594cbef03ed539352a995a`, igual ao `main` publicado
+na abertura (hash depois da reescrita do histórico de 21/12/2026; o código é o mesmo). Escopo: import/export `.dat` e edição em massa da trilha Simples.
 
 **Quatro de quatro suítes passaram:** parser, round-trip puro e dois round-trips
 com UNO real e LibreOffice do sistema, em cópia isolada. A macro embutida no ODS

@@ -12,14 +12,16 @@ Correções do parecer técnico de 21/12/2026.
   ativo anterior. Comentário `n` de várias linhas sai com `;` em cada linha.
 - **Exportação:** Origem que sai da pasta de destino (`../`, caminho absoluto, letra de unidade) é
   recusada com erro no status.
-- **Exportação:** o `.bak` anterior não é mais apagado: vai para `backup_AAAAMMDD-HHMMSS/` na pasta de
-  destino. O arquivo novo é gravado num `.tmp` e trocado com `os.replace`.
+- **Exportação:** o `.bak` anterior não é mais apagado: vai para uma pasta `backup_AAAAMMDD-HHMMSS/` nova
+  na pasta de destino, uma por exportação. O arquivo novo é gravado num temporário exclusivo (não segue
+  link simbólico) e trocado com `os.replace`.
 - **Exportação:** código desconhecido na coluna "Gera" é contado no status.
 - **Importação:** arquivo que não pôde ser lido aparece como ERRO no status (antes só no console, e a
   importação terminava "com sucesso"). Arquivos lidos em UTF-8 com acento são contados.
 - **Manutenção:** preâmbulo comum dos quatro pontos de entrada, código morto removido, `.gitignore`
   corrigido, lint (`ruff`) e permissões mínimas na CI, Dependabot para as actions, versão única
   (`__version__`) conferida por teste, este CHANGELOG.
+- **Planilha:** a célula de contato da aba Geral aponta para as Issues do GitHub.
 
 ## 1.0.1 — 15/12/2026
 

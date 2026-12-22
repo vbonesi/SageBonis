@@ -8,7 +8,7 @@ import time
 import traceback
 
 # ===============================================================
-# ================ MACRO SAGE - VERSÃO 1.0.1 ====================
+# ================ MACRO SAGE - VERSÃO 1.0.2 ====================
 # ===============================================================
 # Macro do LibreOffice Calc que importa e exporta os arquivos .dat do SAGE (Sistema Aberto
 # de Gerenciamento de Energia). Roda com a planilha SageBonis.ods, que traz uma cópia
@@ -20,7 +20,7 @@ import traceback
 # Versão da macro. Fonte única: o cabeçalho acima, o README e o CHANGELOG.md são conferidos
 # contra ela por tests/smoke_test_consistencia.py (antes a versão era atualizada à mão em
 # três lugares e era fácil esquecer um).
-__version__ = "1.0.1"
+__version__ = "1.0.2"
 
 # ===============================================================
 # ==================== CONFIGURAÇÃO GERAL =======================

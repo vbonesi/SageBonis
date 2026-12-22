@@ -3,9 +3,9 @@
 Mudanças relevantes do SageBonis. Versões publicadas têm *release* no GitHub com o
 `SageBonis.ods` (macro embutida) anexado.
 
-## Não lançado
+## 1.0.2 — 22/12/2026
 
-Correções do parecer técnico de 21/12/2026.
+Correções do parecer técnico de 21/12/2026 e da revisão da documentação de 22/12/2026.
 
 - **Exportação:** quebra de linha dentro de um valor, cabeçalho ou caminho de `#include` vira espaço e é
   contada no status. Num bloco comentado (`c`), a continuação saía sem `;` e virava atributo do registro

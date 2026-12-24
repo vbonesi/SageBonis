@@ -112,20 +112,29 @@ python sync_macro.py extract   # .ods -> .py
 Depois de editar a macro, rode `inject` e faça commit do `.py` com o `.ods`.
 
 ```bash
-python tests/run_all.py            # tudo
-python tests/run_all.py --sem-uno  # só os testes sem LibreOffice
-SAGEBONIS_SOFFICE=/usr/bin/soffice /usr/bin/python3 tests/run_all.py  # Python e LibreOffice da mesma instalação
+python -m pytest                 # tudo
+python -m pytest -m "not uno"    # só os testes sem LibreOffice
+python -m pytest -k bloco        # só os testes com "bloco" no nome
+```
+
+Os testes usam [pytest](https://pytest.org) 7 ou mais novo. Os marcados com `uno` precisam do LibreOffice e de um
+Python que enxergue o módulo `uno`, em geral o do sistema. Se o pacote de pytest da distribuição não estiver
+instalado, um ambiente que enxergue os pacotes do sistema resolve:
+
+```bash
+/usr/bin/python3 -m venv --system-site-packages .venv && .venv/bin/pip install pytest
+SAGEBONIS_SOFFICE=/usr/bin/soffice .venv/bin/python -m pytest  # escolhe o LibreOffice, se houver mais de um
 ```
 
 | Teste | Confere |
 |---|---|
-| `smoke_test_parser.py` | parser de `.dat`: blocos, comentários, includes, encodings, CRLF |
-| `smoke_test_roundtrip.py` | round-trip em lógica pura contra a gramática do carregador (`gramatica_sage.py`) |
-| `smoke_test_exportacao.py` | quebra de linha em valor, Origem fora da pasta, `.bak` em várias gerações, código desconhecido |
-| `smoke_test_consistencia.py` | versão igual na macro, no README e no CHANGELOG; `AGENTS.md` igual ao `CLAUDE.md` |
-| `teste_uno_roundtrip.py` | LibreOffice real: importa e exporta numa cópia do `.ods` e compara byte a byte |
-| `teste_uno_roundtrip_perdas.py` | LibreOffice real: valores que o Calc poderia interpretar, aba esvaziada, arquivo compartilhado, listra das linhas |
-| `teste_uno_volume.py` | LibreOffice real: ~50 mil blocos; reprova acima de 30 s na importação ou 3 s na exportação |
+| `test_parser.py` | parser de `.dat`: blocos, comentários, includes, encodings, CRLF |
+| `test_roundtrip.py` | round-trip em lógica pura contra a gramática do carregador (`gramatica_sage.py`) |
+| `test_exportacao.py` | quebra de linha em valor, Origem fora da pasta, `.bak` em várias gerações, código desconhecido |
+| `test_consistencia.py` | versão igual na macro, no README e no CHANGELOG; `AGENTS.md` igual ao `CLAUDE.md` |
+| `test_uno_roundtrip.py` | LibreOffice real: importa e exporta numa cópia do `.ods` e compara byte a byte |
+| `test_uno_perdas.py` | LibreOffice real: valores que o Calc poderia interpretar, aba esvaziada, arquivo compartilhado, listra das linhas |
+| `test_uno_volume.py` | LibreOffice real: ~50 mil blocos; reprova acima de 30 s na importação ou 3 s na exportação |
 
 Os testes UNO nunca escrevem no `.ods` rastreado. A CI (`.github/workflows/testes.yml`) roda em todo push e PR:
 `ruff check .` (regras em `ruff.toml`), `sync_macro.py status` e a suíte completa com LibreOffice.
@@ -135,7 +144,6 @@ Os testes UNO nunca escrevem no `.ods` rastreado. A CI (`.github/workflows/teste
 O foco continua sendo importar, editar em massa e exportar sem surpresa. Em aberto:
 
 - [ ] Reescrever `parse_dat_file` como máquina de estados.
-- [ ] Migrar os testes para pytest.
 
 Verificador de base, unificação de pontos e assistente de protocolo/IED existem numa variante privada, fora deste
 repositório. Melhorias de import/export podem ser trazidas de lá à mão.

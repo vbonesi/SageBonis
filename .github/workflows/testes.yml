@@ -14,7 +14,7 @@ permissions:
 
 jobs:
   rapidos:
-    name: Smoke test + sincronia (sem LibreOffice)
+    name: Testes rápidos + sincronia (sem LibreOffice)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -37,8 +37,10 @@ jobs:
       - name: Macro embutida em sincronia com o .py
         run: python sync_macro.py status
 
-      - name: Smoke test do parser
-        run: python tests/run_all.py --sem-uno
+      - name: Testes sem LibreOffice
+        run: |
+          python -m pip install pytest==9.2.0
+          python -m pytest -m "not uno"
 
   uno:
     name: Round-trip import/export (LibreOffice real)
@@ -48,12 +50,13 @@ jobs:
       - uses: actions/checkout@v7
 
       # O módulo 'uno' vem do pacote python3-uno; rodar a macro EMBUTIDA no .ods
-      # (location=document) exige ainda o provider de script Python.
-      - name: Instala LibreOffice + bridge Python-UNO + provider de script Python
+      # (location=document) exige ainda o provider de script Python. O pytest vem do apt para
+      # rodar no Python do sistema, o único que enxerga o 'uno'.
+      - name: Instala LibreOffice + bridge Python-UNO + provider de script Python + pytest
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            libreoffice-calc python3-uno libreoffice-script-provider-python
+            libreoffice-calc python3-uno libreoffice-script-provider-python python3-pytest
 
       - name: Suíte completa
-        run: /usr/bin/python3 tests/run_all.py
+        run: /usr/bin/python3 -m pytest

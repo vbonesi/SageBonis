@@ -99,10 +99,10 @@ class FolhaFalsa:
 
 def round_trip(mod, origem, destino):
     """importação (_ler_base) -> planilha (_montar_matriz_aba) -> exportação (_exportar_folhas)."""
-    dados = mod._ler_base(origem)
+    dados, importacao = mod._ler_base(origem)
     folhas = [FolhaFalsa(ent, mod._montar_matriz_aba(pontos, [])[1]) for ent, pontos in dados.items()]
     resultado = mod._exportar_folhas(folhas, destino)
-    return dados, resultado.erros
+    return dados, resultado.erros, importacao
 
 
 def escrever(pasta, rel, texto, binario=None):
@@ -150,7 +150,7 @@ def main():
         # UTF-8 (a macro importa utf-8 e exporta latin-1)
         escrever(origem, "tac.dat", None, binario="TAC\n\tID = T1\n\tNOME = Ligação\n".encode("utf-8"))
 
-        dados, erros = round_trip(mod, origem, destino)
+        dados, erros, importacao = round_trip(mod, origem, destino)
         check("round-trip termina sem erro", not erros)
 
         # ===== (1) arquivo vazio =======================================================
@@ -158,7 +158,7 @@ def main():
               os.path.isfile(os.path.join(destino, "vazio", "pds.dat")))
         check("(1) e o carregador o lê como arquivo sem registros",
               registros_do_carregador(ler_latin1(os.path.join(destino, "vazio", "pds.dat"))) == [])
-        check("(1) o contador avisa o usuário (2 arquivos vazios na base de teste)", mod.ACUMULADO_IMPORTACAO["arquivo_vazio"] == 2)
+        check("(1) o contador avisa o usuário (2 arquivos vazios na base de teste)", importacao.arquivo_vazio == 2)
 
         # ===== (2) duas abas, um arquivo ===============================================
         check("(2) nenhum .bak criado pela exportação",
@@ -175,7 +175,7 @@ def main():
         check("(3) e vira comentário (o carregador não o lê como registro/atributo)",
               all(linha.startswith(";") for linha in texto_a.splitlines()
                   if "Arquivo gerado automaticamente" in linha))
-        check("(3) o contador avisa o usuário", mod.ACUMULADO_IMPORTACAO["preservadas"] >= 2)
+        check("(3) o contador avisa o usuário", importacao.preservadas >= 2)
         texto_ocr = ler_latin1(os.path.join(destino, "ocr.dat"))
         check("(3) linha fora do formato FORA de bloco também é preservada, como comentário",
               ";Rodape fora de bloco, sem ponto e virgula" in texto_ocr)
@@ -205,7 +205,7 @@ def main():
               ("PDS", (("ID", "P1"), ("NOME", "Nome repetido"), ("OBSRV", "com nbsp"))) in regs_a)
         check("(6) o valor anterior não some: fica como comentário",
               "NOME = Posição Testé" in texto_a)
-        check("(6) o contador avisa o usuário", mod.ACUMULADO_IMPORTACAO["repetidos"] >= 1)
+        check("(6) o contador avisa o usuário", importacao.repetidos >= 1)
 
         # ===== (7) espaço não-quebrável ================================================
         check("(7) espaço não-quebrável é preservado (existe em Latin-1)", "com nbsp" in texto_a)
@@ -245,26 +245,29 @@ def main():
 
         mod.open = open_falha
         try:
-            mod._ler_base(base_m1)
+            _, importacao_m1 = mod._ler_base(base_m1)
         finally:
             del mod.open
-        falhas_m1 = mod.ACUMULADO_IMPORTACAO["falhas_leitura"]
+        falhas_m1 = importacao_m1.falhas_leitura
         check("M1: arquivo que não pôde ser lido é registrado",
               len(falhas_m1) == 1 and "pds.dat" in falhas_m1[0])
-        status_m1 = mod._status_final_importacao("total")
+        status_m1 = importacao_m1.status_final("total")
         check("M1: e o status sai como ERRO, nunca 'concluída com sucesso'",
               status_m1.startswith("ERRO") and "sucesso" not in status_m1)
-        mod._ler_base(base_m1)
-        check("M1: a importação seguinte zera a lista", not mod.ACUMULADO_IMPORTACAO["falhas_leitura"])
+        _, seguinte_m1 = mod._ler_base(base_m1)
+        check("M1: a importação seguinte começa sem as falhas da anterior",
+              not seguinte_m1.falhas_leitura and len(importacao_m1.falhas_leitura) == 1)
+        check("M1: e sem nada a avisar o status é só o de sucesso",
+              seguinte_m1.status_final("total") == "Importação total concluída com sucesso!")
 
         # ===== B6: arquivos lidos em UTF-8 são contados =================================
         base_b6 = os.path.join(base, "b6")
         escrever(base_b6, "tac.dat", None, binario="TAC\n\tID = T1\n\tNOME = Ligação\n".encode("utf-8"))
         escrever(base_b6, "pds.dat", "PDS\n\tID = P1\n")  # ASCII puro: não conta
-        mod._ler_base(base_b6)
+        _, importacao_b6 = mod._ler_base(base_b6)
         check("B6: só o arquivo UTF-8 com acento é contado",
-              mod.ACUMULADO_IMPORTACAO["arquivos_utf8"] == 1)
-        check("B6: e o status avisa", "UTF-8" in mod._sufixo_importacao())
+              importacao_b6.arquivos_utf8 == 1)
+        check("B6: e o status avisa", "UTF-8" in importacao_b6.avisos())
 
         # ===== (8) ordem de colunas determinística =====================================
         cab1 = mod._montar_matriz_aba(dados["pds"], [])[0]

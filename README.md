@@ -135,7 +135,6 @@ Os testes UNO nunca escrevem no `.ods` rastreado. A CI (`.github/workflows/teste
 O foco continua sendo importar, editar em massa e exportar sem surpresa. Em aberto:
 
 - [ ] Reescrever `parse_dat_file` como máquina de estados.
-- [ ] Trocar o estado global `ACUMULADO_IMPORTACAO` por um objeto de resultado da importação, como já é na exportação.
 - [ ] Migrar os testes para pytest.
 
 Verificador de base, unificação de pontos e assistente de protocolo/IED existem numa variante privada, fora deste

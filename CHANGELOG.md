@@ -7,6 +7,8 @@ Mudanças relevantes do SageBonis. Versões publicadas têm *release* no GitHub 
 
 - **Manutenção:** os avisos da importação ficam num objeto `ResultadoImportacao`, um por importação, no lugar
   do estado global `ACUMULADO_IMPORTACAO`. Sem mudança no que a macro faz nem nos textos do status.
+- **Testes:** a suíte passa a usar pytest (`python -m pytest`; `-m "not uno"` pula os que precisam do LibreOffice) e
+  o `tests/run_all.py` sai. O harness UNO conecta assim que o LibreOffice responde, sem a espera fixa de 20 s.
 
 ## 1.0.2 — 22/12/2026
 

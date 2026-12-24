@@ -65,6 +65,8 @@ temp_ods_content.xml
 __pycache__/
 *.pyc
 .ruff_cache/
+.pytest_cache/
+.venv/
 
 # Auditoria técnica (2026-09-15) — só na nuvem, nunca no git
 auditoria/

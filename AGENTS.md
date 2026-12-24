@@ -21,7 +21,7 @@ garantias do round-trip e testes estão no [README](README.md); não repita aqui
 | `ImportadorSAGE.py` | a macro inteira (parser, importação, exportação, formatação, status). Fonte da verdade |
 | `SageBonis.ods` | a planilha (ZIP ODF): abas, cópia da macro em `Scripts/python/`, menu e barra `SageBonis` |
 | `sync_macro.py` | `status` / `inject` / `extract` entre o `.py` e a cópia do `.ods` |
-| `tests/` | smoke tests sem LibreOffice e testes UNO; `python tests/run_all.py` |
+| `tests/` | testes em pytest, com e sem LibreOffice; `python -m pytest` (`-m "not uno"` pula os do LibreOffice) |
 | `CHANGELOG.md` | histórico de versões |
 | `docs/historico/` | registros superados (auditoria de 28/10/2026) |
 

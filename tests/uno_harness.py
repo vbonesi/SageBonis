@@ -33,7 +33,9 @@ _SYNC_MACRO = os.path.join(_RAIZ, "sync_macro.py")
 
 
 class TesteUno:
-    def __init__(self, porta=2100, timeout_conexao=40, timeout_boot=20,
+    __test__ = False  # não é um caso de teste: o pytest coletaria pelo prefixo "Test"
+
+    def __init__(self, porta=2100, timeout_conexao=60,
                  ods_origem=None, py_origem=None):
         """ods_origem/py_origem: por padrão usa SageBonis.ods +
         ImportadorSAGE.py (injetando o .py na cópia, garantindo que o
@@ -42,7 +44,6 @@ class TesteUno:
         o SageBonis.ods da raiz (Trilha Simples)."""
         self.porta = porta
         self.timeout_conexao = timeout_conexao
-        self.timeout_boot = timeout_boot
         self.ods_origem = ods_origem or ODS_REAL
         self.py_origem = py_origem or PY_ATUAL
         self.profile_dir = None
@@ -69,9 +70,13 @@ class TesteUno:
              "-env:UserInstallation=file://%s" % self.profile_dir],
             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
         )
-        time.sleep(self.timeout_boot)
-        self._conectar()
-        self.doc = self._abrir_doc()
+        try:
+            self._conectar()
+            self.doc = self._abrir_doc()
+        except BaseException:
+            # O 'with' não chama __exit__ quando __enter__ falha: sem isto o soffice ficava aberto.
+            self.__exit__(None, None, None)
+            raise
         return self
 
     def __exit__(self, exc_type, exc_val, exc_tb):
@@ -133,7 +138,7 @@ class TesteUno:
                 "O LibreOffice não conseguiu carregar a macro Python '%s' do documento (%s: %s). "
                 "Provável causa: falta o provider de script Python do LibreOffice "
                 "(no Debian/Ubuntu, o pacote libreoffice-script-provider-python; a CI o instala). "
-                "Para rodar só os testes sem LibreOffice: python tests/run_all.py --sem-uno"
+                "Para rodar só os testes sem LibreOffice: pytest -m \"not uno\""
                 % (nome_funcao, type(e).__name__, e)) from e
         return script.invoke(args, (), ())
 

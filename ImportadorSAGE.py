@@ -111,14 +111,6 @@ LOG_IMPORTACAO_RESUMO = True
 LOG_IMPORTACAO_AVISOS = True
 WATCHDOG_MAX_ITERACOES_SEM_PROGRESSO = 1000
 
-# O que o parser teve que preservar de um jeito diferente do original durante UMA
-# importação (zerado em _executar_importacao, lido pelas macros pra compor o status):
-# linhas fora do formato mantidas como comentário, atributos repetidos num bloco e
-# arquivos vazios marcados. Antes isso eram avisos no console, que ninguém lê.
-ACUMULADO_IMPORTACAO = {'preservadas': 0, 'repetidos': 0, 'arquivo_vazio': 0,
-                        'arquivos_utf8': 0, 'falhas_leitura': [],
-                        'abas_esvaziadas': [], 'ignoradas': []}
-
 
 def _indice_de_abas(doc):
     """{nome_em_minusculas: nome_real} de todas as abas do documento."""
@@ -481,46 +473,58 @@ def _ler_entidades_parciais(geral_sheet):
     return [str(row[0]).strip().lower() for row in dados if row and str(row[0]).strip()]
 
 
-def _sufixo_importacao():
-    """Sufixo do status da importação com o que ela teve que tratar de um jeito diferente
-    do original -- string vazia quando não há o que avisar. Nada disso é perda (a linha
-    continua na planilha), mas é o tipo de coisa que o usuário precisa saber que existe."""
-    partes = []
-    n = ACUMULADO_IMPORTACAO['arquivo_vazio']
-    if n:
-        partes.append(f"{n} arquivo(s) vazio(s) marcado(s) com um comentário vazio para a "
-                      "exportação recriá-lo (um #include aponta para ele)")
-    n = ACUMULADO_IMPORTACAO['preservadas']
-    if n:
-        partes.append(f"{n} linha(s) fora do formato mantida(s) como comentário")
-    n = ACUMULADO_IMPORTACAO['repetidos']
-    if n:
-        partes.append(f"{n} atributo(s) repetido(s) num bloco (vale o último; o anterior virou comentário)")
-    n = ACUMULADO_IMPORTACAO['arquivos_utf8']
-    if n:
-        partes.append(f"{n} arquivo(s) lido(s) em UTF-8: a exportação os grava em Latin-1")
-    ignoradas = ACUMULADO_IMPORTACAO['ignoradas']
-    if ignoradas:
-        partes.append(f"{len(ignoradas)} entidade(s) NÃO importada(s) porque o nome coincide com uma aba "
-                      f"de configuração/relatório: {', '.join(ignoradas[:5])}")
-    esvaziadas = ACUMULADO_IMPORTACAO['abas_esvaziadas']
-    if esvaziadas:
-        nomes = ", ".join(esvaziadas[:5]) + ("..." if len(esvaziadas) > 5 else "")
-        partes.append(f"{len(esvaziadas)} aba(s) com dados de uma base anterior e que não existem "
-                      f"nesta pasta foram esvaziadas: {nomes}")
-    return f" ({'; '.join(partes)})" if partes else ""
+class ResultadoImportacao:
+    """O que UMA importação teve que tratar de um jeito diferente do original -- é o que vai
+    para o status. Cada _ler_base cria o seu, então nada vaza de uma importação para a outra."""
 
+    def __init__(self):
+        self.preservadas = 0         # linhas fora do formato mantidas como comentário
+        self.repetidos = 0           # atributos repetidos num bloco
+        self.arquivo_vazio = 0       # arquivos vazios marcados com um comentário vazio
+        self.arquivos_utf8 = 0       # arquivos lidos em UTF-8 (a exportação grava Latin-1)
+        self.falhas_leitura = []     # arquivos que não puderam ser lidos
+        self.abas_esvaziadas = []    # abas de uma base anterior, esvaziadas (importação total)
+        self.ignoradas = []          # entidades com nome de aba de configuração
 
-def _status_final_importacao(tipo):
-    """Texto do status ao fim de uma importação. Arquivo que não pôde ser lido é ERRO, não
-    aviso: ele fica fora da planilha e a exportação não o recria."""
-    falhas = ACUMULADO_IMPORTACAO['falhas_leitura']
-    if falhas:
-        nomes = "; ".join(falhas[:5]) + ("..." if len(falhas) > 5 else "")
-        return (f"ERRO: importação {tipo} terminou, mas {len(falhas)} arquivo(s) não puderam ser "
-                f"lidos e ficaram de fora (a exportação não vai recriá-los): {nomes}"
-                + _sufixo_importacao())
-    return f"Importação {tipo} concluída com sucesso!" + _sufixo_importacao()
+    def avisos(self):
+        """Sufixo do status da importação com o que ela teve que tratar de um jeito diferente
+        do original -- string vazia quando não há o que avisar. Nada disso é perda (a linha
+        continua na planilha), mas é o tipo de coisa que o usuário precisa saber que existe."""
+        partes = []
+        n = self.arquivo_vazio
+        if n:
+            partes.append(f"{n} arquivo(s) vazio(s) marcado(s) com um comentário vazio para a "
+                          "exportação recriá-lo (um #include aponta para ele)")
+        n = self.preservadas
+        if n:
+            partes.append(f"{n} linha(s) fora do formato mantida(s) como comentário")
+        n = self.repetidos
+        if n:
+            partes.append(f"{n} atributo(s) repetido(s) num bloco (vale o último; o anterior virou comentário)")
+        n = self.arquivos_utf8
+        if n:
+            partes.append(f"{n} arquivo(s) lido(s) em UTF-8: a exportação os grava em Latin-1")
+        ignoradas = self.ignoradas
+        if ignoradas:
+            partes.append(f"{len(ignoradas)} entidade(s) NÃO importada(s) porque o nome coincide com uma aba "
+                          f"de configuração/relatório: {', '.join(ignoradas[:5])}")
+        esvaziadas = self.abas_esvaziadas
+        if esvaziadas:
+            nomes = ", ".join(esvaziadas[:5]) + ("..." if len(esvaziadas) > 5 else "")
+            partes.append(f"{len(esvaziadas)} aba(s) com dados de uma base anterior e que não existem "
+                          f"nesta pasta foram esvaziadas: {nomes}")
+        return f" ({'; '.join(partes)})" if partes else ""
+
+    def status_final(self, tipo):
+        """Texto do status ao fim de uma importação. Arquivo que não pôde ser lido é ERRO, não
+        aviso: ele fica fora da planilha e a exportação não o recria."""
+        falhas = self.falhas_leitura
+        if falhas:
+            nomes = "; ".join(falhas[:5]) + ("..." if len(falhas) > 5 else "")
+            return (f"ERRO: importação {tipo} terminou, mas {len(falhas)} arquivo(s) não puderam ser "
+                    f"lidos e ficaram de fora (a exportação não vai recriá-los): {nomes}"
+                    + self.avisos())
+        return f"Importação {tipo} concluída com sucesso!" + self.avisos()
 
 
 def importar_dats(*args):
@@ -533,13 +537,13 @@ def importar_dats(*args):
 
     geral_sheet.getCellByPosition(*CELULA_STATUS_IMPORTACAO).setString("Processando importação total...")
     try:
-        _executar_importacao(doc, folder_path, lista_entidades=None, modo_importacao='REPLACE')
+        resultado = _executar_importacao(doc, folder_path, lista_entidades=None, modo_importacao='REPLACE')
     except Exception as e:  # noqa: BLE001 -- macro: todo erro inesperado vai para o status
         _reportar_falha_inesperada(
             geral_sheet, CELULA_STATUS_IMPORTACAO, "importação total", e,
             "A planilha pode ter ficado parcialmente atualizada -- feche sem salvar antes de tentar de novo.")
         return
-    geral_sheet.getCellByPosition(*CELULA_STATUS_IMPORTACAO).setString(_status_final_importacao("total"))
+    geral_sheet.getCellByPosition(*CELULA_STATUS_IMPORTACAO).setString(resultado.status_final("total"))
 
 
 def importar_parcial(*args):
@@ -566,22 +570,23 @@ def importar_parcial(*args):
 
     geral_sheet.getCellByPosition(*CELULA_STATUS_IMPORTACAO).setString(f"Processando importação de: {', '.join(entidades_a_importar)}...")
     try:
-        _executar_importacao(doc, folder_path, lista_entidades=entidades_a_importar, modo_importacao=modo)
+        resultado = _executar_importacao(
+            doc, folder_path, lista_entidades=entidades_a_importar, modo_importacao=modo)
     except Exception as e:  # noqa: BLE001 -- macro: todo erro inesperado vai para o status
         _reportar_falha_inesperada(
             geral_sheet, CELULA_STATUS_IMPORTACAO, "importação parcial", e,
             "A planilha pode ter ficado parcialmente atualizada -- feche sem salvar antes de tentar de novo.")
         return
-    geral_sheet.getCellByPosition(*CELULA_STATUS_IMPORTACAO).setString(_status_final_importacao("parcial"))
+    geral_sheet.getCellByPosition(*CELULA_STATUS_IMPORTACAO).setString(resultado.status_final("parcial"))
 
 
 def _ler_base(base_folder_path, lista_entidades=None):
     """Lê todos os arquivos da base (lógica PURA, sem planilha) e devolve
-    {entidade: [linhas]} -- é o que a importação escreve nas abas. Separada de
-    _executar_importacao pra que os testes de round-trip exercitem a leitura real."""
+    ({entidade: [linhas]}, ResultadoImportacao): o que a importação escreve nas abas e o que
+    ela teve que tratar. Separada de _executar_importacao pra que os testes de round-trip
+    exercitem a leitura real."""
     all_data = {}
-    for chave_acumulada in ACUMULADO_IMPORTACAO:
-        ACUMULADO_IMPORTACAO[chave_acumulada] = [] if isinstance(ACUMULADO_IMPORTACAO[chave_acumulada], list) else 0
+    resultado = ResultadoImportacao()
     # Todo nome de entidade que existe na base, não só os da pasta do arquivo: o carregador
     # do SAGE reconhece uma entidade em qualquer arquivo, e um 'lsc.dat' numa pasta sem
     # 'cnf.dat' pode muito bem ter blocos CNF. Limitar à pasta fazia esses blocos virarem
@@ -596,7 +601,7 @@ def _ler_base(base_folder_path, lista_entidades=None):
     def ler_arquivo(full_path):
         relative_path = os.path.relpath(full_path, base_folder_path)
         arquivos_lidos.add(os.path.normcase(relative_path))
-        parse_dat_file(full_path, relative_path, all_data, entidades_validas_set)
+        parse_dat_file(full_path, relative_path, all_data, entidades_validas_set, resultado)
 
     for root, _, files in os.walk(base_folder_path):
         for file_name in files:
@@ -630,12 +635,13 @@ def _ler_base(base_folder_path, lista_entidades=None):
             break
         for alvo in novos:
             ler_arquivo(alvo)
-    return all_data
+    return all_data, resultado
 
 
 def _esvaziar_abas_ausentes(doc, entidades_importadas):
     """Importação TOTAL: a planilha passa a refletir a pasta. Aba de entidade que sobrou de
     uma base anterior e que não existe nesta pasta é esvaziada (mantém o cabeçalho).
+    Devolve os nomes das abas esvaziadas.
 
     Antes ela ficava com os dados velhos, e a exportação total os gravava na pasta de
     saída: arquivos de uma base dentro da outra, sem aviso nenhum. Só mexe em aba com o
@@ -657,15 +663,16 @@ def _esvaziar_abas_ausentes(doc, entidades_importadas):
             continue
         sheet.getCellRangeByPosition(0, 1, addr.EndColumn, addr.EndRow).clearContents(FLAGS_LIMPAR_TUDO)
         esvaziadas.append(nome)
-    ACUMULADO_IMPORTACAO['abas_esvaziadas'] = esvaziadas
+    return esvaziadas
 
 
 def _executar_importacao(doc, base_folder_path, lista_entidades, modo_importacao):
     """
     Função interna que executa a importação, agora usando as configurações carregadas.
+    Devolve o ResultadoImportacao, que as macros usam para compor o status.
     """
     config = SageConfig(doc)
-    all_data = _ler_base(base_folder_path, lista_entidades)
+    all_data, resultado = _ler_base(base_folder_path, lista_entidades)
     prioridade_entidades = {entidade: idx for idx, entidade in enumerate(config.ordem_entidades)}
 
     # Ordena as entidades a escrever pela ordem configurada na aba MaisUsadas.
@@ -685,13 +692,14 @@ def _executar_importacao(doc, base_folder_path, lista_entidades, modo_importacao
                 # Um .dat com o nome de uma aba de config ('geral.dat', 'cores.dat'...) iria
                 # escrever em cima dela: apagaria o caminho da pasta da aba Geral, ou
                 # estouraria na aba protegida no meio da importação.
-                ACUMULADO_IMPORTACAO['ignoradas'].append(entidade_nome)
+                resultado.ignoradas.append(entidade_nome)
                 continue
             # Passa o objeto de configuração para a função de escrita
             write_to_sheet(doc, entidade_nome, pontos, modo_importacao, config)
 
     if lista_entidades is None:
-        _esvaziar_abas_ausentes(doc, set(all_data) - set(ACUMULADO_IMPORTACAO['ignoradas']))
+        resultado.abas_esvaziadas = _esvaziar_abas_ausentes(doc, set(all_data) - set(resultado.ignoradas))
+    return resultado
 
 
 def _mover_aba_para_o_fim(doc, nome):
@@ -857,7 +865,11 @@ def _pintar_linhas_alternadas(doc, sheet, last_col, last_row):
 # ===============================================================
 # =================== LÓGICA DE PARSING =========================
 # ===============================================================
-def parse_dat_file(file_path, relative_path, all_data, entidades_validas):
+def parse_dat_file(file_path, relative_path, all_data, entidades_validas, resultado=None):
+    """Lê um .dat e acrescenta as linhas dele em `all_data`. Os contadores de aviso e as falhas
+    de leitura vão para `resultado` (ResultadoImportacao), quando informado."""
+    if resultado is None:
+        resultado = ResultadoImportacao()
     start_time = time.perf_counter()
     lines = None
     for encoding in ENCODINGS_IMPORTACAO_SAGE:
@@ -868,7 +880,7 @@ def parse_dat_file(file_path, relative_path, all_data, entidades_validas):
                 # Só conta quando o UTF-8 fez diferença (arquivo puramente ASCII é igual nos
                 # dois): a saída volta em Latin-1, e o usuário precisa saber que o arquivo
                 # mudou de encoding (parecer B6).
-                ACUMULADO_IMPORTACAO['arquivos_utf8'] += 1
+                resultado.arquivos_utf8 += 1
             break
         except UnicodeDecodeError:
             continue
@@ -876,7 +888,7 @@ def parse_dat_file(file_path, relative_path, all_data, entidades_validas):
             # Antes só ia para o console e a importação terminava "com sucesso": o arquivo
             # ficava fora da planilha, a exportação não o recriava e o #include que aponta
             # para ele ficava pendurado -- o carregador do SAGE aborta a carga (parecer M1).
-            ACUMULADO_IMPORTACAO['falhas_leitura'].append(f"{relative_path} ({e.strerror or e})")
+            resultado.falhas_leitura.append(f"{relative_path} ({e.strerror or e})")
             _log_importacao('ERROR', f"Erro ao ler o arquivo {file_path}: {e}", force=True)
             return
 
@@ -1092,8 +1104,9 @@ def parse_dat_file(file_path, relative_path, all_data, entidades_validas):
         })
         stats['arquivo_vazio'] = 1
 
-    for chave_stat in ('preservadas', 'repetidos', 'arquivo_vazio'):
-        ACUMULADO_IMPORTACAO[chave_stat] += stats[chave_stat]
+    resultado.preservadas += stats['preservadas']
+    resultado.repetidos += stats['repetidos']
+    resultado.arquivo_vazio += stats['arquivo_vazio']
 
     elapsed = time.perf_counter() - start_time
     _log_importacao(

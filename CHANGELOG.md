@@ -3,6 +3,11 @@
 Mudanças relevantes do SageBonis. Versões publicadas têm *release* no GitHub com o
 `SageBonis.ods` (macro embutida) anexado.
 
+## Não publicado
+
+- **Manutenção:** os avisos da importação ficam num objeto `ResultadoImportacao`, um por importação, no lugar
+  do estado global `ACUMULADO_IMPORTACAO`. Sem mudança no que a macro faz nem nos textos do status.
+
 ## 1.0.2 — 22/12/2026
 
 Correções do parecer técnico de 21/12/2026 e da revisão da documentação de 22/12/2026.
